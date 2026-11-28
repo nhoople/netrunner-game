@@ -8,7 +8,9 @@
  * the ones the baseline does not list. Exits 1 when it finds a leak the
  * baseline does not list. The baseline's `leaks` must match the CI run
  * exactly; its `fullRun` list holds keys only this larger run finds, each
- * with a note saying why it is listed. The weekly workflow
+ * with a note saying why it is listed. That list only shrinks too: a run with
+ * the default seeds, steps and formats exits 1 when one of its keys no longer
+ * turns up, so a fixed entry is removed. The weekly workflow
  * (.github/workflows/visibility-fuzz.yml) runs this script.
  */
 import { writeFileSync, mkdirSync } from "node:fs";
@@ -62,9 +64,11 @@ if (writeBaseline) {
 }
 
 let known = new Set<string>();
+let fullRunKeys: string[] = [];
 try {
   const { leaks, fullRun = [] } = readBaseline() as FullRunBaseline;
-  known = new Set([...leaks, ...fullRun].map(leakKey));
+  fullRunKeys = fullRun.map(leakKey);
+  known = new Set([...leaks.map(leakKey), ...fullRunKeys]);
 } catch {
   // no baseline yet
 }
@@ -102,4 +106,9 @@ if (out) {
     ),
   );
 }
-if (unknown > 0 && !writeBaseline) process.exitCode = 1;
+// The `fullRun` entries were found with the defaults; only a default run can
+// tell that one is gone.
+const defaultRun = !writeBaseline && ["seeds", "first", "steps", "format"].every((name) => arg(name) === undefined);
+const gone = defaultRun ? fullRunKeys.filter((key) => !run.leaks.has(key)) : [];
+for (const key of gone) console.log(`GONE ${key}: in the baseline's fullRun but no longer found; remove it`);
+if ((unknown > 0 || gone.length > 0) && !writeBaseline) process.exitCode = 1;
