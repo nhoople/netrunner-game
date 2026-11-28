@@ -6,7 +6,10 @@
  *
  * Prints each leak key once, with the first match it was seen in, and marks
  * the ones the baseline does not list. Exits 1 when it finds a leak the
- * baseline does not list.
+ * baseline does not list. The baseline's `leaks` must match the CI run
+ * exactly; its `fullRun` list holds keys only this larger run finds, each
+ * with a note saying why it is listed. The weekly workflow
+ * (.github/workflows/visibility-fuzz.yml) runs this script.
  */
 import { writeFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
@@ -21,7 +24,11 @@ import {
   runFuzz,
   type Baseline,
   type FuzzFormat,
+  type Leak,
 } from "../src/visibility/visibility-fuzz.js";
+
+/** Keys only this run finds, kept apart from the CI run's `leaks`, each with its reason. */
+type FullRunBaseline = Baseline & { fullRun?: (Leak & { note: string })[] };
 
 function arg(name: string): string | undefined {
   const at = process.argv.indexOf(`--${name}`);
@@ -39,22 +46,25 @@ const run = await runFuzz(formats, seeds, steps);
 
 if (writeBaseline) {
   const baseline = baselineFrom(run, { seeds: CI_FUZZ.seeds, steps: CI_FUZZ.steps, formats: CI_FUZZ.formats });
-  // The scenario tests own their entries; keep them.
-  let scenarios: Baseline["scenarios"];
+  // The scenario tests and the full run own their entries; keep them.
+  let kept: FullRunBaseline | undefined;
   try {
-    scenarios = readBaseline().scenarios;
+    kept = readBaseline() as FullRunBaseline;
   } catch {
     // no baseline yet
   }
-  if (scenarios) baseline.scenarios = scenarios;
+  const written: FullRunBaseline = baseline;
+  if (kept?.scenarios) written.scenarios = kept.scenarios;
+  if (kept?.fullRun) written.fullRun = kept.fullRun;
   mkdirSync(dirname(BASELINE_PATH), { recursive: true });
-  writeFileSync(BASELINE_PATH, `${JSON.stringify(baseline, null, 2)}\n`);
-  console.log(`wrote ${baseline.leaks.length} leaks to ${BASELINE_PATH}`);
+  writeFileSync(BASELINE_PATH, `${JSON.stringify(written, null, 2)}\n`);
+  console.log(`wrote ${written.leaks.length} leaks to ${BASELINE_PATH}`);
 }
 
 let known = new Set<string>();
 try {
-  known = new Set(readBaseline().leaks.map(leakKey));
+  const { leaks, fullRun = [] } = readBaseline() as FullRunBaseline;
+  known = new Set([...leaks, ...fullRun].map(leakKey));
 } catch {
   // no baseline yet
 }

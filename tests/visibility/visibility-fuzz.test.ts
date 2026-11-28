@@ -134,3 +134,15 @@ test("seeded matches leak nothing the baseline does not list, and the baseline o
     `visibility fuzz: ${run.results.length} matches, ${steps} steps, ${run.ms} ms, ${found.size} baselined leaks`,
   );
 });
+
+test("each leak only the full weekly run finds is listed apart from the CI run's, with the reason it is there", () => {
+  const baseline = readBaseline() as ReturnType<typeof readBaseline> & {
+    fullRun?: { viewer: string; kind: string; cls: string; path: string; note?: string }[];
+  };
+  const ci = new Set(baseline.leaks.map(leakKey));
+  for (const entry of baseline.fullRun ?? []) {
+    const key = leakKey(entry as Parameters<typeof leakKey>[0]);
+    assert.ok(entry.note && entry.note.length > 20, `${key} needs a note saying why it is listed`);
+    assert.equal(ci.has(key), false, `${key} is in the CI run's leaks already`);
+  }
+});

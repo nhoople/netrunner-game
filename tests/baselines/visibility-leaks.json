@@ -109,5 +109,82 @@
         "value": "Corp: Play Invasion of Privacy — 2 clicks, 2¢ — Invasion of Privacy reveals Sure Gamble, Jailbreak, Cleaver"
       }
     }
+  ],
+  "fullRun": [
+    {
+      "viewer": "corp",
+      "kind": "id",
+      "cls": "deck",
+      "path": "legal[].intent.optionId",
+      "rule": "CR 4.1.5, CR 10.2.2a",
+      "note": "AU Co.: The Gold Standard in Clones lets the Corp look at the top 3 cards of R&D (CR 1.21.2), so the Corp may see these. Not a leak: engine remove_co_2_look_rd opens its choice without lookAtCards or look: true, because eval.ts records a look only for kinds starting with look_ or search_, so the oracle sees deck cards with no look. Remove these once the engine records the look.",
+      "example": {
+        "format": "startup",
+        "seed": 2,
+        "step": 183,
+        "card": "Proprionegation",
+        "value": "c_bp74ke"
+      }
+    },
+    {
+      "viewer": "corp",
+      "kind": "id",
+      "cls": "deck",
+      "path": "view.pendingChoice.options[].effect.action.cardId",
+      "rule": "CR 4.1.5, CR 10.2.2a",
+      "note": "AU Co.: The Gold Standard in Clones lets the Corp look at the top 3 cards of R&D (CR 1.21.2), so the Corp may see these. Not a leak: engine remove_co_2_look_rd opens its choice without lookAtCards or look: true, because eval.ts records a look only for kinds starting with look_ or search_, so the oracle sees deck cards with no look. Remove these once the engine records the look.",
+      "example": {
+        "format": "startup",
+        "seed": 2,
+        "step": 183,
+        "card": "Proprionegation",
+        "value": "c_bp74ke"
+      }
+    },
+    {
+      "viewer": "corp",
+      "kind": "id",
+      "cls": "deck",
+      "path": "view.pendingChoice.options[].id",
+      "rule": "CR 4.1.5, CR 10.2.2a",
+      "note": "AU Co.: The Gold Standard in Clones lets the Corp look at the top 3 cards of R&D (CR 1.21.2), so the Corp may see these. Not a leak: engine remove_co_2_look_rd opens its choice without lookAtCards or look: true, because eval.ts records a look only for kinds starting with look_ or search_, so the oracle sees deck cards with no look. Remove these once the engine records the look.",
+      "example": {
+        "format": "startup",
+        "seed": 2,
+        "step": 183,
+        "card": "Proprionegation",
+        "value": "c_bp74ke"
+      }
+    },
+    {
+      "viewer": "corp",
+      "kind": "title",
+      "cls": "deck",
+      "path": "legal[].label",
+      "rule": "CR 4.1.5, CR 10.2.2a",
+      "note": "AU Co.: The Gold Standard in Clones lets the Corp look at the top 3 cards of R&D (CR 1.21.2), so the Corp may see these. Not a leak: engine remove_co_2_look_rd opens its choice without lookAtCards or look: true, because eval.ts records a look only for kinds starting with look_ or search_, so the oracle sees deck cards with no look. Remove these once the engine records the look.",
+      "example": {
+        "format": "startup",
+        "seed": 2,
+        "step": 183,
+        "card": "Proprionegation",
+        "value": "AU Co.: The Gold Standard in Clones: Trash Proprionegation; rest to HQ"
+      }
+    },
+    {
+      "viewer": "corp",
+      "kind": "title",
+      "cls": "deck",
+      "path": "view.pendingChoice.options[].label",
+      "rule": "CR 4.1.5, CR 10.2.2a",
+      "note": "AU Co.: The Gold Standard in Clones lets the Corp look at the top 3 cards of R&D (CR 1.21.2), so the Corp may see these. Not a leak: engine remove_co_2_look_rd opens its choice without lookAtCards or look: true, because eval.ts records a look only for kinds starting with look_ or search_, so the oracle sees deck cards with no look. Remove these once the engine records the look.",
+      "example": {
+        "format": "startup",
+        "seed": 2,
+        "step": 183,
+        "card": "Proprionegation",
+        "value": "Trash Proprionegation; rest to HQ"
+      }
+    }
   ]
 }
