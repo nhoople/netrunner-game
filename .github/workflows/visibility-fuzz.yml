@@ -1,0 +1,62 @@
+name: Visibility fuzz
+
+# The full visibility fuzz (`npm run fuzz:visibility`: 25 seeds × 300 steps in
+# each fuzz format), weekly and by hand. CI's `npm test` runs only the small
+# CI_FUZZ sample. The script exits 1 on a leak the baseline
+# (tests/baselines/visibility-leaks.json) does not list. On a failure, the
+# `report` job opens an issue, or comments on the one already open.
+
+on:
+  schedule:
+    - cron: "0 5 * * 1" # Mondays 05:00 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: ".node-version"
+          cache: npm
+      - name: Fetch pinned engine
+        run: npm run fetch-engine
+      - name: Install
+        run: npm ci
+      - name: Build pinned engine
+        run: npm run build:engine
+      - name: Fetch pinned cards and rules
+        run: npm run fetch-data
+      - name: Full visibility fuzz
+        run: npm run fuzz:visibility
+
+  report:
+    needs: fuzz
+    if: ${{ failure() }}
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    steps:
+      - name: Open an issue, or comment on the open one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: "Scheduled check failed: full visibility fuzz"
+          BODY: |
+            The full visibility fuzz (`npm run fuzz:visibility`) failed on `${{ github.ref_name }}` (${{ github.event_name }}): ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+            The run log lists each leak marked `NEW` (not in `tests/baselines/visibility-leaks.json`) and each crash. Reproduce with `npm run fuzz:visibility`. Close this issue once the workflow passes again; a later failure while it is open adds a comment here.
+        run: |
+          number=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title \
+            --jq "map(select(.title == env.TITLE)) | first | .number // empty")
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$BODY"
+          else
+            gh issue create --title "$TITLE" --body "$BODY"
+          fi
