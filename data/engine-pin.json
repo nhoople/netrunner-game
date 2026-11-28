@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.0",
+  "tag": "v1.148.1",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Paired release with cards v1.148.0, the repository layout cut (engine #1012–#1070): the engine's code and tests sit in area folders, and it reads cards v1.148.0's grouped data/ (rules/, print/, formats/, rulings/). No rules or behavior change: the same tests with the same statuses as on v1.147.288. Safe point if this cut causes a problem: engine v1.147.288, cards v1.147.29, CR v26.03."
+  "notes": "Maintenance release for CR audit slice MV (engine #1074): one moveCard writes a card's zone and the list that holds it together (CR 4.1.1c, 4.1.2b), and the hosting, trash, uninstall and rearrange helpers move cards only through it. Blacklist now keeps a card in the heap when it would be hosted or removed from the game (CR 1.2.1). Cards pin unchanged (v1.148.0)."
 }
