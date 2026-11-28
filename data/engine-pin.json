@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.1",
+  "tag": "v1.148.2",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for CR audit slice MV (engine #1074): one moveCard writes a card's zone and the list that holds it together (CR 4.1.1c, 4.1.2b), and the hosting, trash, uninstall and rearrange helpers move cards only through it. Blacklist now keeps a card in the heap when it would be hosted or removed from the game (CR 1.2.1). Cards pin unchanged (v1.148.0)."
+  "notes": "Maintenance release for CR audit slice P1-s (engine #1076): the term check. No src/ change; released so the game runs the same term check (Nathaniel, 2026-11-28). The CR glossary map names only real engine identifiers and bans made-up zones and run phases; tests/repo/term-check.test.ts runs the engine's scripts/term-check.mjs with that map on the game's match, UI and test strings. Cards pin unchanged (v1.148.0)."
 }
