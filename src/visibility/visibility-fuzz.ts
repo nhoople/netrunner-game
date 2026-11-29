@@ -61,7 +61,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { agendaPointBand, loadCardCatalog, type GameState, type Intent } from "netrunner-engine";
+import { agendaPointBand, HQ_RANDOM_CANDIDATE, loadCardCatalog, type GameState, type Intent } from "netrunner-engine";
 import { learnToPlaySetup, mulberry32, setupForOpening } from "../setup/decks.js";
 import { createMatch, forgetMatch, MatchError, type Match, type SeatSnapshot } from "../match/match.js";
 
@@ -620,6 +620,20 @@ export class VisibilityWatch {
     for (const id of [...accessed, ...runAccess(state)]) {
       const title = state.cards[id]?.title;
       if (title) allowed.runner.add(title);
+    }
+    // A random card from HQ names no card in the intent; the match shows the
+    // card it drew, even when the run ended within the same intent (CR 7.3.1a).
+    // Only a title of a card that was in HQ is allowed.
+    const shown = (match as unknown as { shownAccess: { card: { title: string } } | null }).shownAccess;
+    const inHq = new Set(pre.corp.hand.map((id) => pre.cards[id]?.title));
+    if (
+      applied &&
+      intent.type === "access_card" &&
+      intent.cardId === HQ_RANDOM_CANDIDATE &&
+      shown &&
+      inHq.has(shown.card.title)
+    ) {
+      allowed.runner.add(shown.card.title);
     }
     this.check(step, allowed, acted);
     return applied;

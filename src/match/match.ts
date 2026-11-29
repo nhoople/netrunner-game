@@ -13,6 +13,7 @@ import {
   effectiveEventPlayCost,
   effectiveOperationExtraClicks,
   getPublicView,
+  HQ_RANDOM_CANDIDATE,
   operationAndEventPlayCostIncreaseTotal,
   queryLegality,
   runnerSeesAccessedCard,
@@ -419,13 +420,14 @@ export class Match {
         throw new MatchError("That action is not legal for this seat");
       }
       this.state = applied.state;
+      const accessed = drawnAccess(applied, legal.action);
       autoWalk(this.state);
       this.passEmptyWindows();
       this.problemsBefore = problemsBefore;
       this.lastChanges = boardChanges(factsBefore, boardFacts(this.state));
       this.appliedIntentIds.add(intentId);
-      this.noteAccess(offeredOn, legal.action);
-      const revealed = `${seatLabel(seat)}: ${legal.action.type === "access_card" ? accessedLabel(this.state, legal.action) : offered}`;
+      this.noteAccess(offeredOn, accessed);
+      const revealed = `${seatLabel(seat)}: ${accessed.type === "access_card" ? accessedLabel(this.state, accessed) : offered}`;
       // A revealed card is shown to all players (CR 1.21.3), so every
       // reader of the log gets the same line.
       const shown = revealedSince(this.state, revealsBefore);
@@ -442,8 +444,8 @@ export class Match {
         publicSummary: privatePick
           ? `${seatLabel(seat)}${shown}`
           : `${seatLabel(seat)}: ${hiddenPick ?? describeIntent(this.state, legal.action, "spectator", offeredOn)}${shown}`,
-        ...(accessedInstalled(offeredOn, legal.action)
-          ? { corpSummary: `${seatLabel(seat)}: ${accessedLabel(this.state, legal.action)}${shown}` }
+        ...(accessedInstalled(offeredOn, accessed)
+          ? { corpSummary: `${seatLabel(seat)}: ${accessedLabel(this.state, accessed)}${shown}` }
           : {}),
         ...lookedSince(this.state, looksBefore),
         cites: citeWire(legal.cites),
@@ -855,6 +857,18 @@ function revealedSince(state: GameState, seq: number): string {
     .join("");
 }
 
+/**
+ * The access an intent made. Taking HQ's random card (`HQ_RANDOM_CANDIDATE`)
+ * names no card: the engine draws it as the access begins (CR 7.3.4a) and
+ * names it in the result, even when the access ends the run within the
+ * intent. The logged intent keeps the random choice; a replay draws the same
+ * card from the same seeded state.
+ */
+function drawnAccess(applied: { accessedCardId?: string }, intent: Intent): Intent {
+  if (intent.type !== "access_card" || intent.cardId !== HQ_RANDOM_CANDIDATE) return intent;
+  return applied.accessedCardId ? { type: "access_card", cardId: applied.accessedCardId } : intent;
+}
+
 /** The printed card from a finished access, and whether it came from R&D. */
 interface ShownAccess {
   card: NonNullable<SeatSnapshot["access"]>;
@@ -937,9 +951,10 @@ function replayEntries(
       const applied = applyIntent(state, entry.intent);
       if (!applied.ok) throw new MatchError("Could not restore that position");
       state = applied.state;
+      const accessed = drawnAccess(applied, entry.intent);
       autoWalk(state);
       state = settleEmptyWindows(state);
-      access = shownAccess(before, state, entry.intent);
+      access = shownAccess(before, state, accessed);
       continue;
     }
     hostEnd = entry.kind;
