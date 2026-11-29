@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.6",
+  "tag": "v1.148.7",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for CR audit slice FX-breach (engine #1090, #1092): a candidate that leaves the breached server ceases to be a candidate and is not accessed (CR 7.4.5), so a card Poétrï Luxury Brands installs facedown from HQ mid-breach is no longer shown to the Runner; card ids stay out of run-state keys (CR 10.2.2a). Skips v1.148.5, which leaked hidden HQ and R&D ids. Cards pin v1.148.2 unchanged."
+  "notes": "Maintenance release for CR audit slice FX-hq-draw (engine #1094): a breach of HQ offers one random-card-from-HQ choice and draws the card only when the Runner takes it (CR 7.3.4a), so neither seat learns the card before it is accessed (CR 10.2.2a); the host shows the drawn card from the engine's accessedCardId. Cards pin v1.148.2 unchanged."
 }
