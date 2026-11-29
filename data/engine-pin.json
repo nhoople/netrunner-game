@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.7",
+  "tag": "v1.148.8",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for CR audit slice FX-hq-draw (engine #1094): a breach of HQ offers one random-card-from-HQ choice and draws the card only when the Runner takes it (CR 7.3.4a), so neither seat learns the card before it is accessed (CR 10.2.2a); the host shows the drawn card from the engine's accessedCardId. Cards pin v1.148.2 unchanged."
+  "notes": "Maintenance release for CR audit area 3, swap (engine #1096): every swap goes through one procedure, swapCards (CR 8.8.1–8.8.4d). Tāo Salonga swaps any 2 installed ice the Runner picks; Toshiyuki Sakai, Tatu-Bola, Allele Repression, Metamorph and Inversificator play as printed; the Runner keeps their position through a swap and follows an encountered ice that moves (CR 6.2.7b–e). Corp swap choices over HQ hide how many options they have (CR 10.2.2a). Cards pin v1.148.2 unchanged."
 }
