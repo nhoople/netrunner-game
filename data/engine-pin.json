@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.3",
+  "tag": "v1.148.4",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for CR audit slice PF-S3e (engine #1080): fixes for the Flashpoint and Red Sand cards the printed-text sweep recorded wrong (43 fixed, 25 moved to their areas). Pins cards v1.148.1 (cards #323)."
+  "notes": "Maintenance release for CR audit slice PF-S3f (engine #1088): fixes for the Kitara, Reign and Reverie, Magnum Opus and Terminal Directive cards the printed-text sweep recorded wrong (39 fixed, 13 moved to their areas, 1 left CR open). Pins cards v1.148.2 (cards #324)."
 }
