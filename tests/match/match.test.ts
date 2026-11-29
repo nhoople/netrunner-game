@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { applyIntent, autoWalk, instantiateCard, queryLegality } from "netrunner-engine";
+import { applyIntent, autoWalk, HQ_RANDOM_CANDIDATE, instantiateCard, queryLegality } from "netrunner-engine";
 import type { GameState, Intent, ZoneId } from "netrunner-engine";
 import { learnToPlaySetup, mulberry32 } from "../../src/setup/decks.js";
 import { defaultIndex, legalPlacement, type LegalAnchor } from "../../src/match/legal-anchors.js";
@@ -1462,6 +1462,50 @@ async function accessTopOfRd(match: ReturnType<typeof createMatch>) {
   await step("continue-rd", (intent) => intent.type === "continue_run");
   return step("access-rd", (intent) => intent.type === "access_card");
 }
+
+test("a breach of HQ offers one random card from HQ, names no card in HQ, and shows the Runner the card drawn when they take it (CR 7.3.4a)", async () => {
+  const match = createMatch({ setup: () => learnToPlaySetup(SEED) });
+  await toRunnerTurn(match);
+  const step = async (name: string, wanted: (intent: Intent) => boolean) => {
+    const runner = match.snapshotForToken(match.tokens.runner);
+    const item = runner.legal.find((entry) => wanted(entry.intent));
+    assert.ok(item, `${name}: ${runner.legal.map((entry) => entry.label).join(" | ")}`);
+    return { runner, item };
+  };
+  const run = await step("run-hq", (intent) => intent.type === "basic_run" && intent.serverId === "hq");
+  await match.submit(match.tokens.runner, "run-hq", run.item.intent);
+  const onward = await step("continue-hq", (intent) => intent.type === "continue_run");
+  await match.submit(match.tokens.runner, "continue-hq", onward.item.intent);
+  const hand = boardOf(match).corp.hand.map((card) => card.id);
+  assert.ok(hand.length > 1);
+  const { runner: breach, item: access } = await step("access-hq", (intent) => intent.type === "access_card");
+  const offers = breach.legal.filter((entry) => entry.intent.type === "access_card");
+  assert.equal(offers.length, 1);
+  assert.deepEqual(access.intent, { type: "access_card", cardId: HQ_RANDOM_CANDIDATE });
+  assert.equal(access.label, "Access a card from HQ");
+  // Neither seat's view names a card in HQ as the one to be accessed.
+  for (const role of ["runner", "corp"] as const) {
+    const run = (match.snapshotForRole(role).view as { run?: unknown }).run;
+    for (const id of hand) assert.equal(JSON.stringify(run).includes(id), false, `${role} ${id}`);
+  }
+  const after = await match.submit(match.tokens.runner, "access-hq", access.intent);
+  const view = after.view as { run?: { accessingCardId?: string | null } };
+  const accessedId = view.run?.accessingCardId;
+  const seen = accessedId ? after.glossary[accessedId] : after.access;
+  assert.ok(seen?.title);
+  assert.equal(after.log.at(-1)?.summary, `Runner: Access ${seen.title}`);
+  // The Corp may look at a card accessed from HQ (CR 7.1.2).
+  const corp = match.snapshotForRole("corp");
+  const corpSeen = accessedId ? corp.glossary[accessedId] : corp.access;
+  assert.equal(corpSeen?.title, seen.title);
+  // The spectator may not, and its view names no card in HQ.
+  const spectator = match.snapshotForRole("spectator");
+  assert.equal(spectator.log.at(-1)?.summary, "Runner: Access a card from HQ");
+  assert.equal(spectator.access, undefined);
+  if (accessedId) assert.equal(spectator.glossary[accessedId], undefined);
+  const spectatorRun = JSON.stringify((spectator.view as { run?: unknown }).run ?? null);
+  for (const id of hand) if (id !== accessedId) assert.equal(spectatorRun.includes(id), false, id);
+});
 
 test("the Corp is not shown a card the Runner accesses from R&D (CR 7.1.2)", async () => {
   const match = matchWithRdTop("hedge-fund");
