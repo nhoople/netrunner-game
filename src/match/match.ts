@@ -10,14 +10,18 @@ import {
   autoWalk,
   createGame,
   effectiveEventPlayCost,
+  fromSeatRefs,
   effectiveOperationExtraClicks,
   getPublicView,
   hiddenCards,
   hostedCardViews,
   HQ_RANDOM_CANDIDATE,
+  keySeatRefs,
   operationAndEventPlayCostIncreaseTotal,
   queryLegality,
-  redactSecretIds,
+  seatPayload,
+  seatRefs,
+  toSeatRefs,
   type GameState,
   type HiddenCards,
   type Intent,
@@ -241,6 +245,8 @@ export class MatchError extends Error {
 }
 
 export interface CreateMatchOptions {
+  /** The key of the match's card refs, from its durable record (engine `keySeatRefs`). */
+  refKey?: string;
   setup?: () => GameState;
   labels?: MatchLabels;
   chat?: ChatPort;
@@ -278,6 +284,13 @@ export function findMatchByToken(token: string): { match: Match; role: ViewerRol
   return undefined;
 }
 
+/**
+ * How many actions back a seat's refs for cards it cannot track (a deck, the
+ * other seat's hand) still resolve when it sends an intent (engine
+ * `seatRefs`).
+ */
+const RECENT_REFS = { recentActions: 3 } as const;
+
 export class Match {
   readonly id: string;
   readonly tokens: { corp: string; runner: string; spectator: string; log: string; debug: string };
@@ -295,8 +308,6 @@ export class Match {
   private readonly log: GameLogEntry[] = [];
   private chatSeq = 0;
   private readonly appliedIntentIds = new Set<string>();
-  private readonly secretRefs = new Map<string, string>();
-  private readonly idToRef = new Map<string, string>();
   private shownAccess: ShownAccess | null = null;
   private lastApplyMs: number | null = null;
   /** Invariant problem keys before the last applied intent. Null until one applies. */
@@ -328,6 +339,10 @@ export class Match {
       agendaPointsToWin: 6,
       stopAfterFirstCycle: false,
     });
+    // The secret the seats' card refs are keyed with, apart from the seed, so
+    // no seat can tell refs apart (engine `seatRefs`; CR 10.2.2a). A durable
+    // restart brings the key from its record, so refs stay as they were.
+    keySeatRefs(this.state, options.refKey ?? this.state.refKey ?? randomBytes(32).toString("hex"));
     autoWalk(this.state);
     this.passEmptyWindows();
     this.origin = structuredClone(this.state);
@@ -360,6 +375,11 @@ export class Match {
     };
   }
 
+  /** The key of this match's card refs, for its durable record. Never sent to a seat. */
+  refKey(): string {
+    return this.state.refKey!;
+  }
+
   /** Full log for replay. Not sent to clients unfiltered. */
   gameLog(): readonly GameLogEntry[] {
     return this.log;
@@ -389,7 +409,10 @@ export class Match {
       if (!intentId) throw new MatchError("Missing intent id");
       if (this.appliedIntentIds.has(intentId)) return this.snapshot(reply);
       this.assertPlaying();
-      const intent = this.uncloak(submitted) as Intent;
+      // The seat names cards by the refs its snapshot gave it (CR 1.12.1,
+      // 10.2.2a); the engine and the applied-intent log use engine ids. A
+      // snapshot taken just before the other seat acted still resolves.
+      const intent = fromSeatRefs(submitted, seatRefs(this.state, seat, RECENT_REFS));
       const legal = queryLegality(this.state).legal.find(
         (entry) => entry.actor === seat && sameIntent(entry.action, intent),
       );
@@ -576,9 +599,9 @@ export class Match {
     return structuredClone(this.state) as GameState;
   }
 
-  /** Card refs from a seat's cloaked legal list, turned back into engine ids. */
-  resolveRefs<T>(value: T): T {
-    return this.uncloak(value) as T;
+  /** Card refs from `seat`'s snapshot, turned back into engine ids. */
+  resolveRefs<T>(value: T, seat: Seat): T {
+    return fromSeatRefs(value, seatRefs(this.state, seat, RECENT_REFS));
   }
 
   snapshotForToken(token: string): SeatSnapshot {
@@ -684,9 +707,13 @@ export class Match {
     const legality = queryLegality(this.state);
     const timings = this.timings(legalityStarted);
     const view = role === "spectator" ? spectatorView(this.state, hidden) : seatView(this.state, role, hidden);
+    // A legal intent may name a card this seat may not see but may pick,
+    // such as one in its own R&D: it is named by its ref before the rest of
+    // the body is filtered, so it survives (CR 4.1.5, 10.2.2a).
+    const refs = seatRefs(this.state, role === "spectator" ? "spectator" : role);
     const legal = this.legalFor(role, legality).map((entry) => ({
       ...entry,
-      intent: this.cloak(entry.intent, hidden.ids) as Intent,
+      intent: toSeatRefs(entry.intent, refs),
     }));
     const body = {
       v: PROTOCOL_VERSION,
@@ -703,9 +730,10 @@ export class Match {
       ...(this.scenario ? { scenario: true as const } : {}),
       ...(this.shownAccess && mayLookAtAccess(this.shownAccess, role) ? { access: this.shownAccess.card } : {}),
     };
-    // Every card id this role may not hold is taken out, keys included
-    // (CR 4.1.5, 10.2.2a).
-    return redactSecretIds(body, hidden.ids) as SeatSnapshot;
+    // Every card id this role may not hold is taken out, keys included, and
+    // every other card is named by its ref, so the seat cannot follow a card
+    // it saw into a zone that hides it (CR 1.12.1, 4.1.5, 10.2.2a).
+    return seatPayload(this.state, role === "spectator" ? "spectator" : role, body, hidden) as SeatSnapshot;
   }
 
   /** The log page sees the shared record and the open timing step, not either hand. */
@@ -744,7 +772,9 @@ export class Match {
   private logSnapshot(): SeatSnapshot {
     const legalityStarted = performance.now();
     const legality = queryLegality(this.state);
-    return {
+    // It names no card today; it goes through the same filter as a
+    // spectator's, so it never can (CR 10.2.3a).
+    return seatPayload(this.state, "spectator", {
       v: PROTOCOL_VERSION,
       viewer: "log",
       view: {
@@ -761,7 +791,7 @@ export class Match {
       timings: this.timings(legalityStarted),
       glossary: {},
       ...(this.scenario ? { scenario: true as const } : {}),
-    };
+    } as SeatSnapshot);
   }
 
   /**
@@ -795,38 +825,6 @@ export class Match {
       });
     const chosen = defaultIndex(entries.map((entry) => entry.intent));
     return entries.map((entry, index) => (index === chosen ? { ...entry, default: true as const } : entry));
-  }
-
-  /** A secret card id in a legal intent is replaced with a token this match can resolve. */
-  private refFor(id: string): string {
-    const existing = this.idToRef.get(id);
-    if (existing) return existing;
-    const token = `ref_${randomBytes(9).toString("base64url")}`;
-    this.idToRef.set(id, token);
-    this.secretRefs.set(token, id);
-    return token;
-  }
-
-  private cloak(value: unknown, secrets: ReadonlySet<string>): unknown {
-    if (typeof value === "string") return secrets.has(value) ? this.refFor(value) : value;
-    if (Array.isArray(value)) return value.map((item) => this.cloak(item, secrets));
-    if (value && typeof value === "object") {
-      const out: Record<string, unknown> = {};
-      for (const [key, item] of Object.entries(value)) out[key] = this.cloak(item, secrets);
-      return out;
-    }
-    return value;
-  }
-
-  private uncloak(value: unknown): unknown {
-    if (typeof value === "string") return this.secretRefs.get(value) ?? value;
-    if (Array.isArray(value)) return value.map((item) => this.uncloak(item));
-    if (value && typeof value === "object") {
-      const out: Record<string, unknown> = {};
-      for (const [key, item] of Object.entries(value)) out[key] = this.uncloak(item);
-      return out;
-    }
-    return value;
   }
 }
 
@@ -1519,9 +1517,18 @@ function removedFromGameCards(state: GameState): Array<{
   });
 }
 
+/**
+ * The engine's `getPublicView` for `viewer`, its card refs turned back into
+ * engine ids so the table can add its extras from the engine state. The
+ * snapshot names them by refs again on the way out (`seatPayload`).
+ */
+function engineView(state: GameState, viewer: Seat | "spectator"): PublicView {
+  return fromSeatRefs(getPublicView(state, viewer), seatRefs(state, viewer));
+}
+
 /** A seat's view: the engine's `getPublicView` for that seat, with the table's extras. */
 function seatView(state: GameState, role: Seat, hidden: HiddenCards) {
-  const view = getPublicView(state, role);
+  const view = engineView(state, role);
   const self = role === "corp" ? state.corp : state.runner;
   const opponent = role === "corp" ? state.runner : state.corp;
   return {
@@ -1555,7 +1562,7 @@ function seatView(state: GameState, role: Seat, hidden: HiddenCards) {
  * nothing a player looks at or accesses, and no facedown face.
  */
 function spectatorView(state: GameState, hidden: HiddenCards): unknown {
-  const view = getPublicView(state, "spectator");
+  const view = engineView(state, "spectator");
   const player = (side: Seat) => {
     const p = side === "corp" ? state.corp : state.runner;
     // For a spectator the engine's `self` is the Corp and `opponent` the Runner.

@@ -10,6 +10,7 @@ import { HQ_RANDOM_CANDIDATE, instantiateCard } from "netrunner-engine";
 import type { GameState, Intent } from "netrunner-engine";
 import { learnToPlaySetup } from "../../src/setup/decks.js";
 import { createMatch, describeIntent } from "../../src/match/match.js";
+import { engineSnapshot } from "../match/engine-ids.js";
 
 const SEED = 42;
 const SERVER = "remote-9";
@@ -47,7 +48,7 @@ async function toRunnerTurn(match: Match): Promise<void> {
   await match.submit(match.tokens.corp, "keep-corp", { type: "keep_starting_hand" });
   await match.submit(match.tokens.runner, "keep-runner", { type: "keep_starting_hand" });
   for (let i = 0; i < 20; i += 1) {
-    const corp = match.snapshotForToken(match.tokens.corp);
+    const corp = engineSnapshot(match, "corp");
     if (String((corp.view as { timingKey: string }).timingKey).startsWith("runner.")) return;
     const choice =
       corp.legal.find((item) => item.intent.type === "basic_gain_credit") ??
@@ -64,7 +65,7 @@ let stepCount = 0;
 /** The seat that may act takes the first legal intent `wanted` accepts. */
 async function step(match: Match, wanted: (intent: Intent) => boolean): Promise<boolean> {
   for (const seat of ["runner", "corp"] as const) {
-    const item = match.snapshotForToken(match.tokens[seat]).legal.find((entry) => wanted(entry.intent));
+    const item = engineSnapshot(match, seat).legal.find((entry) => wanted(entry.intent));
     if (item) {
       stepCount += 1;
       await match.submit(match.tokens[seat], `step-${stepCount}`, item.intent);
@@ -86,12 +87,12 @@ async function runToAccess(match: Match, serverId: string): Promise<void> {
   await toRunnerTurn(match);
   const isRun = (intent: Intent) => intent.type === "basic_run" && intent.serverId === serverId;
   for (let i = 0; i < 10; i += 1) {
-    if (match.snapshotForToken(match.tokens.runner).legal.some((entry) => isRun(entry.intent))) break;
+    if (engineSnapshot(match, "runner").legal.some((entry) => isRun(entry.intent))) break;
     assert.ok(await step(match, (intent) => intent.type === "pass_window"), "stuck before the run");
   }
   assert.ok(await step(match, isRun));
   for (let i = 0; i < 30; i += 1) {
-    if (match.snapshotForToken(match.tokens.runner).legal.some((entry) => entry.intent.type === "access_card")) return;
+    if (engineSnapshot(match, "runner").legal.some((entry) => entry.intent.type === "access_card")) return;
     assert.ok(await step(match, (intent) => ["continue_run", "pass_window"].includes(intent.type)), "stuck");
   }
   assert.fail("no access");
@@ -105,10 +106,10 @@ test("the spectator's snapshot holds no id of the HQ card the Runner is accessin
   const accessing = board(match).run?.accessingCardId;
   assert.ok(accessing, "a card is being accessed");
   const title = board(match).cards[accessing]!.title;
-  const spectator = JSON.stringify(match.snapshotForRole("spectator"));
+  const spectator = JSON.stringify(engineSnapshot(match, "spectator"));
   assert.equal(spectator.includes(accessing), false);
-  assert.equal(JSON.stringify(match.snapshotForRole("spectator").view).includes(title), false);
-  const runner = match.snapshotForToken(match.tokens.runner);
+  assert.equal(JSON.stringify(engineSnapshot(match, "spectator").view).includes(title), false);
+  const runner = engineSnapshot(match, "runner");
   assert.equal((runner.view as { run?: { accessingCardId?: string } }).run?.accessingCardId, accessing);
   assert.equal(runner.glossary[accessing]?.title, title);
 });
@@ -124,17 +125,17 @@ test("the Runner still sees an HQ card they accessed while they access the next 
   state.runner.credits = 10;
   assert.ok(await step(match, (intent) => intent.type === "play_event" && intent.cardId === "lw-1"));
   for (let i = 0; i < 30; i += 1) {
-    if (match.snapshotForToken(match.tokens.runner).legal.some((entry) => entry.intent.type === "access_card")) break;
+    if (engineSnapshot(match, "runner").legal.some((entry) => entry.intent.type === "access_card")) break;
     assert.ok(await step(match, (intent) => ["continue_run", "pass_window"].includes(intent.type)), "stuck");
   }
   assert.ok(await step(match, (intent) => intent.type === "access_card" && intent.cardId === HQ_RANDOM_CANDIDATE));
   const first = board(match).run!.accessingCardId!;
   assert.ok(await step(match, (intent) => intent.type === "finish_access"));
   assert.ok(board(match).corp.hand.includes(first), "the first card is still in HQ");
-  const runner = match.snapshotForToken(match.tokens.runner);
+  const runner = engineSnapshot(match, "runner");
   assert.equal(runner.glossary[first]?.title, board(match).cards[first]!.title);
   assert.ok(((runner.view as { run?: { accessedCardIds?: string[] } }).run?.accessedCardIds ?? []).includes(first));
-  assert.equal(match.snapshotForRole("spectator").glossary[first], undefined);
+  assert.equal(engineSnapshot(match, "spectator").glossary[first], undefined);
 });
 
 test("the Corp's snapshot carries the Runner's grip while a card says it is revealed (Harishchandra Ent.; CR 1.21.3, 10.2.3b)", async () => {
@@ -145,11 +146,11 @@ test("the Corp's snapshot carries the Runner's grip while a card says it is reve
   state.runner.tags = 1;
   const grip = [...state.runner.hand];
   assert.ok(grip.length > 0);
-  const corp = match.snapshotForToken(match.tokens.corp);
+  const corp = engineSnapshot(match, "corp");
   assert.deepEqual((corp.view as { opponent: { revealedHand?: string[] } }).opponent.revealedHand, grip);
   for (const id of grip) assert.equal(corp.glossary[id]?.title, state.cards[id]!.title);
   state.runner.tags = 0;
-  const hidden = JSON.stringify(match.snapshotForToken(match.tokens.corp));
+  const hidden = JSON.stringify(engineSnapshot(match, "corp"));
   for (const id of grip) assert.equal(hidden.includes(id), false);
 });
 
@@ -164,14 +165,14 @@ test("the Runner sees a facedown hosted card they are accessing, and the spectat
   run.accessedCardIds = [...run.accessedCardIds, "ash-9"];
   run.accessedCardZones = [...(run.accessedCardZones ?? []), { cardId: "ash-9", zone: "hosted:pad-9" as never }];
   const hosted = (role: "runner" | "spectator" | "corp") => {
-    const view = match.snapshotForRole(role).view as { servers: ServerRow[] };
+    const view = engineSnapshot(match, role).view as { servers: ServerRow[] };
     const server = view.servers.find((row) => row.id === SERVER);
     return server?.root.find((card) => card.id === "pad-9")?.hostedCards?.[0]?.title ?? null;
   };
   assert.equal(hosted("runner"), "Ash 2X3ZB9CY");
   assert.equal(hosted("corp"), "Ash 2X3ZB9CY");
   assert.equal(hosted("spectator"), null);
-  assert.equal(JSON.stringify(match.snapshotForRole("spectator")).includes("Ash 2X3ZB9CY"), false);
+  assert.equal(JSON.stringify(engineSnapshot(match, "spectator")).includes("Ash 2X3ZB9CY"), false);
 });
 
 test("the other seat's log line for a pick names the option it may see, though the choice is gone after the pick (CR 10.2.3a)", () => {

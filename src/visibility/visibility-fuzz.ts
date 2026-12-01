@@ -46,6 +46,19 @@
  * A location stays open: the id of a facedown card in a public zone is not a
  * leak (CR 1.21.1, CR 4.1.4). Only an id in a hand or a deck is.
  *
+ * Snapshots name cards by refs, not engine ids (engine `seatRefs`). Each
+ * snapshot is read back in engine ids with the engine's `fromSeatRefs`, as
+ * the match reads an intent, before the checks above.
+ *
+ * Following (`followed`, CR 1.12.1, CR 10.2.2a): a card that moves from one
+ * zone to another is a new object, so no name a viewer saw for it before may
+ * name it after the move; and a card in a deck, or in a hand that is not the
+ * viewer's, cannot be told apart from one sighting to the next (CR 4.1.5,
+ * CR 4.1.6, CR 10.2.2b), so no name may name it at two steps. The oracle
+ * counts objects from the raw state itself (`ObjectTracker`), the play area
+ * as one zone (CR 4.6.1), and takes as a name any ref of the snapshot's
+ * state and any engine id.
+ *
  * Matching. A snapshot leaks a hidden card when:
  * - `id`: a string equals or contains the id of a card in a hidden hand or
  *   deck, or an object key is that id;
@@ -63,7 +76,15 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { agendaPointBand, HQ_RANDOM_CANDIDATE, loadCardCatalog, type GameState, type Intent } from "netrunner-engine";
+import {
+  agendaPointBand,
+  fromSeatRefs,
+  HQ_RANDOM_CANDIDATE,
+  loadCardCatalog,
+  seatRefs,
+  type GameState,
+  type Intent,
+} from "netrunner-engine";
 import { learnToPlaySetup, mulberry32, setupForOpening } from "../setup/decks.js";
 import { createMatch, forgetMatch, MatchError, type Match, type SeatSnapshot } from "../match/match.js";
 
@@ -187,7 +208,7 @@ function openTitles(state: GameState, hidden: Map<string, Hidden>): Set<string> 
 
 export interface Leak {
   viewer: Viewer;
-  kind: "id" | "title";
+  kind: "id" | "title" | "followed" | "engine_id" | "stale_ref";
   cls: HiddenClass;
   /** Snapshot path with array indices as `[]`, card-id keys as `{id}`, remotes as `remote-N`. */
   path: string;
@@ -242,7 +263,7 @@ interface CheckContext {
 }
 
 function normalizeKey(key: string, state: GameState): string {
-  if (state.cards[key] || key.startsWith("ref_")) return "{id}";
+  if (state.cards[key]) return "{id}";
   if (/^remote-\d+$/.test(key)) return "remote-N";
   return key;
 }
@@ -358,6 +379,153 @@ export function checkSnapshot(
   };
   walk(ctx, snapshot, "", null);
   return { leaks: ctx.found, seen: ctx.seen, hidden, open };
+}
+
+// ---------------------------------------------------------------- following
+
+/**
+ * The zone a card's location belongs to: the play area is one zone
+ * (CR 4.6.1), every other zone its own (CR 4.1.1). The oracle's own rule.
+ */
+function objectZone(zone: string): string {
+  const playArea =
+    zone.startsWith("server:") ||
+    zone.startsWith("hosted:") ||
+    zone === "runner:installed" ||
+    zone.endsWith(":play-area");
+  return playArea ? "play-area" : zone;
+}
+
+/** Counts each card's objects from the raw state: a new one per move between zones (CR 1.12.1). */
+class ObjectTracker {
+  private readonly at = new Map<string, { zone: string; object: number }>();
+
+  /** Note where every card is now. Call once per applied step. */
+  note(state: GameState): void {
+    for (const card of Object.values(state.cards)) {
+      const zone = objectZone(String(card.zone));
+      const was = this.at.get(card.id);
+      if (!was) this.at.set(card.id, { zone, object: 0 });
+      else if (was.zone !== zone) this.at.set(card.id, { zone, object: was.object + 1 });
+    }
+  }
+
+  object(cardId: string): number {
+    return this.at.get(cardId)?.object ?? 0;
+  }
+}
+
+/**
+ * Whether `viewer` may tell this card apart from one view to the next: a
+ * card in a deck is not visible to either player (CR 4.1.5), and one in a
+ * hand only to its owner (CR 4.1.6), nor a facedown card in Archives by
+ * anyone but the Corp (CR 4.4.2, CR 4.4.6c). An identity is in the play
+ * area from the start (CR 4.6.1), whatever zone its card was dealt to.
+ */
+function trackable(card: Card, viewer: Viewer): boolean {
+  if (card.type === "identity") return true;
+  const zone = String(card.zone);
+  if (zone === "corp:rd" || zone === "runner:stack") return false;
+  if (zone === "corp:hq" || zone === "runner:grip") return viewer === card.side;
+  // Archives is not ordered, and its facedown cards are the Corp's to see (CR 4.4.2, CR 4.4.6c).
+  if (zone === "corp:archives" && !card.faceup) return viewer === "corp";
+  return true;
+}
+
+interface Sighting {
+  cardId: string;
+  object: number;
+  step: number;
+  trackable: boolean;
+}
+
+/** Every name in `snapshot` that names a card, with the card: its refs, and any engine id. */
+function namesIn(state: GameState, viewer: Viewer, snapshot: SeatSnapshot): Map<string, string> {
+  const text = JSON.stringify(snapshot);
+  const out = new Map<string, string>();
+  const has = (name: string) => titlePattern(name).test(text);
+  for (const [ref, id] of seatRefs(state, viewer).byRef) if (text.includes(ref) && has(ref)) out.set(ref, id);
+  for (const id of Object.keys(state.cards)) if (text.includes(id) && has(id)) out.set(id, id);
+  return out;
+}
+
+/**
+ * The `followed` check (CR 1.12.1, 10.2.2a): remembers every name each
+ * viewer was shown for a card, and flags one that names the card again as
+ * a new object, or names it at another step while it sits where the viewer
+ * cannot tell cards apart.
+ */
+export class FollowWatch {
+  readonly objects = new ObjectTracker();
+  private readonly seen: Record<Viewer, Map<string, Sighting>> = {
+    corp: new Map(),
+    runner: new Map(),
+    spectator: new Map(),
+  };
+
+  /** Call after each applied step, before `check`. */
+  note(state: GameState): void {
+    this.objects.note(state);
+  }
+
+  check(
+    viewer: Viewer,
+    state: GameState,
+    snapshot: SeatSnapshot,
+    step: number,
+  ): Array<Leak & { card: string; value: string }> {
+    const found: Array<Leak & { card: string; value: string }> = [];
+    const hidden = hiddenFrom(state, viewer);
+    const text = JSON.stringify(snapshot);
+    // No snapshot names a card by its engine id: card ids come from the
+    // seed, so one id could give away the deal (CR 10.2.2a).
+    for (const card of Object.values(state.cards)) {
+      if (text.includes(card.id) && titlePattern(card.id).test(text)) {
+        found.push({
+          viewer,
+          kind: "engine_id",
+          cls: hidden.get(card.id)?.cls ?? "facedown_other",
+          path: "{engine id}",
+          card: card.title,
+          value: card.id,
+        });
+      }
+    }
+    // Every ref is one of this state's: a ref kept from an earlier state
+    // would tie an old object to a new one (CR 1.12.1).
+    const current = seatRefs(state, viewer).byRef;
+    for (const ref of new Set(text.match(/obj[0-9a-f]{16}/g) ?? [])) {
+      if (!current.has(ref)) {
+        found.push({ viewer, kind: "stale_ref", cls: "facedown_other", path: "{stale ref}", card: "", value: ref });
+      }
+    }
+    for (const [name, cardId] of namesIn(state, viewer, snapshot)) {
+      const card = state.cards[cardId]!;
+      const now: Sighting = { cardId, object: this.objects.object(cardId), step, trackable: trackable(card, viewer) };
+      const was = this.seen[viewer].get(name);
+      this.seen[viewer].set(name, now);
+      if (!was || was.cardId !== cardId) continue;
+      const newObject = was.object !== now.object;
+      const resighted = was.step !== step && !(was.trackable && now.trackable);
+      if (!newObject && !resighted) continue;
+      const cls: HiddenClass =
+        hidden.get(cardId)?.cls ??
+        (String(card.zone) === "corp:rd" || String(card.zone) === "runner:stack"
+          ? "deck"
+          : now.trackable
+            ? "facedown_other"
+            : "hand");
+      found.push({
+        viewer,
+        kind: "followed",
+        cls,
+        path: newObject ? "{new object}" : "{same hidden card}",
+        card: card.title,
+        value: name,
+      });
+    }
+    return found;
+  }
 }
 
 // ---------------------------------------------------------------- decks
@@ -500,10 +668,10 @@ function snapshots(match: Match, acted?: { seat: Seat; snapshot: SeatSnapshot })
   };
 }
 
-/** A card id the seat's intent named, through the match's ref tokens. Test-only reach. */
-function intentCardIds(match: Match, intent: unknown): string[] {
-  const refs = (match as unknown as { secretRefs: Map<string, string> }).secretRefs;
+/** A card id the seat's intent named, through the seat's card refs. */
+function intentCardIds(match: Match, seat: Seat, intent: unknown): string[] {
   const state = rawState(match);
+  const refs = seatRefs(state, seat).byRef;
   const out: string[] = [];
   const visit = (value: unknown) => {
     if (typeof value === "string") {
@@ -551,6 +719,9 @@ export class VisibilityWatch {
   snaps: Record<Viewer, SeatSnapshot>;
   steps = 0;
   rejected = 0;
+  /** Intents applied so far: a step of the `followed` check. */
+  private applied = 0;
+  private readonly follow = new FollowWatch();
 
   constructor(
     readonly match: Match,
@@ -572,18 +743,23 @@ export class VisibilityWatch {
     const state = rawState(this.match);
     const snaps = snapshots(this.match, acted);
     const next = { ...this.before };
+    this.follow.note(state);
     for (const viewer of VIEWERS) {
-      const result = checkSnapshot(
-        viewer,
-        state,
-        snaps[viewer],
-        this.before[viewer],
-        allowed[viewer],
-        this.previous[viewer],
-      );
+      // What the snapshot names, in engine ids, as the match reads an
+      // intent. A legal intent may name a card the seat may pick but not see,
+      // such as an R&D card to access: its ref says nothing about the card
+      // and is not followed (the `followed` check below), so it stays as sent.
+      const sent = snaps[viewer];
+      const translated = fromSeatRefs(sent, seatRefs(state, viewer));
+      const named = {
+        ...translated,
+        legal: translated.legal.map((entry, i) => ({ ...entry, intent: sent.legal[i]!.intent })),
+      };
+      const result = checkSnapshot(viewer, state, named, this.before[viewer], allowed[viewer], this.previous[viewer]);
       this.previous[viewer] = result.seen;
       next[viewer] = { hidden: result.hidden, open: result.open };
-      for (const leak of result.leaks) {
+      const followed = this.follow.check(viewer, state, snaps[viewer], this.applied);
+      for (const leak of [...result.leaks, ...followed]) {
         const example = { ...leak, format: this.format, seed: this.seed, step };
         this.all.push(example);
         const key = leakKey(leak);
@@ -609,7 +785,7 @@ export class VisibilityWatch {
     const lookSeq = pre.lookSeq ?? 0;
     // Cards the Runner accessed during this intent stay open to them for
     // the breach (CR 7.3.1a); the run may end within the same intent.
-    const accessed = [...runAccess(pre), ...(intent.type === "access_card" ? intentCardIds(match, intent) : [])];
+    const accessed = [...runAccess(pre), ...(intent.type === "access_card" ? intentCardIds(match, seat, intent) : [])];
     let acted: { seat: Seat; snapshot: SeatSnapshot } | undefined;
     let applied = true;
     try {
@@ -624,6 +800,7 @@ export class VisibilityWatch {
       this.rejected += 1;
       applied = false;
     }
+    if (applied) this.applied += 1;
     const state = rawState(match);
     const allowed = noneAllowed();
     for (const event of state.reveals ?? []) {

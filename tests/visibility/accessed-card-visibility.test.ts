@@ -17,6 +17,7 @@ import { instantiateCard } from "netrunner-engine";
 import type { GameState, Intent } from "netrunner-engine";
 import { learnToPlaySetup } from "../../src/setup/decks.js";
 import { createMatch } from "../../src/match/match.js";
+import { engineSnapshot } from "../match/engine-ids.js";
 
 const SEED = 42;
 const SERVER = "remote-9";
@@ -47,7 +48,7 @@ async function toRunnerTurn(match: Match): Promise<void> {
   await match.submit(match.tokens.corp, "keep-corp", { type: "keep_starting_hand" });
   await match.submit(match.tokens.runner, "keep-runner", { type: "keep_starting_hand" });
   for (let i = 0; i < 20; i += 1) {
-    const corp = match.snapshotForToken(match.tokens.corp);
+    const corp = engineSnapshot(match, "corp");
     if (String((corp.view as { timingKey: string }).timingKey).startsWith("runner.")) return;
     const choice =
       corp.legal.find((item) => item.intent.type === "basic_gain_credit") ??
@@ -64,7 +65,7 @@ let stepCount = 0;
 /** The seat whose turn it is to act takes the first legal intent `wanted` accepts. */
 async function step(match: Match, wanted: (intent: Intent) => boolean): Promise<boolean> {
   for (const seat of ["runner", "corp"] as const) {
-    const snap = match.snapshotForToken(match.tokens[seat]);
+    const snap = engineSnapshot(match, seat);
     const item = snap.legal.find((entry) => wanted(entry.intent));
     if (item) {
       stepCount += 1;
@@ -78,7 +79,7 @@ async function step(match: Match, wanted: (intent: Intent) => boolean): Promise<
 /** Pass and continue until the Runner may access `cardId`. */
 async function toAccessOf(match: Match, cardId: string): Promise<void> {
   for (let i = 0; i < 30; i += 1) {
-    const runner = match.snapshotForToken(match.tokens.runner);
+    const runner = engineSnapshot(match, "runner");
     if (runner.legal.some((entry) => entry.intent.type === "access_card" && entry.intent.cardId === cardId)) return;
     const moved = await step(match, (intent) => ["continue_run", "pass_window"].includes(intent.type));
     assert.ok(moved, `stuck before accessing ${cardId}`);
@@ -92,7 +93,7 @@ async function access(match: Match, cardId: string): Promise<void> {
 
 /** The title the viewer's board shows for a card in the remote's root. */
 function rootTitle(match: Match, role: "corp" | "runner" | "spectator", id: string): string | null {
-  const view = match.snapshotForRole(role).view as { servers: ServerRow[] };
+  const view = engineSnapshot(match, role).view as { servers: ServerRow[] };
   const server = view.servers.find((row) => row.id === SERVER);
   assert.ok(server, `${role} sees no ${SERVER}`);
   const card = server.root.find((entry) => entry.id === id);
@@ -101,7 +102,7 @@ function rootTitle(match: Match, role: "corp" | "runner" | "spectator", id: stri
 }
 
 function spectatorLog(match: Match): string[] {
-  return match.snapshotForRole("spectator").log.map((line) => line.summary);
+  return engineSnapshot(match, "spectator").log.map((line) => line.summary);
 }
 
 async function runAndAccessPad(): Promise<Match> {
@@ -109,7 +110,7 @@ async function runAndAccessPad(): Promise<Match> {
   await toRunnerTurn(match);
   const isRun = (intent: Intent) => intent.type === "basic_run" && intent.serverId === SERVER;
   for (let i = 0; i < 10; i += 1) {
-    if (match.snapshotForToken(match.tokens.runner).legal.some((entry) => isRun(entry.intent))) break;
+    if (engineSnapshot(match, "runner").legal.some((entry) => isRun(entry.intent))) break;
     assert.ok(await step(match, (intent) => intent.type === "pass_window"), "stuck before the run");
   }
   assert.ok(await step(match, isRun));
@@ -123,20 +124,20 @@ test("the spectator's log and board do not name a PAD Campaign the Runner access
   assert.equal(spectatorLog(match).at(-1), "Runner: Access a card in remote 9");
   assert.equal(rootTitle(match, "spectator", "pad-9"), null);
   for (const role of ["spectator", "log"] as const) {
-    assert.equal(JSON.stringify(match.snapshotForRole(role)).includes("PAD Campaign"), false, role);
+    assert.equal(JSON.stringify(engineSnapshot(match, role)).includes("PAD Campaign"), false, role);
   }
 });
 
 test("the Corp's log names the card the Runner accesses in its remote server, which it may look at (CR 7.1.2)", async () => {
   const match = await runAndAccessPad();
-  const corp = match.snapshotForToken(match.tokens.corp);
+  const corp = engineSnapshot(match, "corp");
   assert.equal(corp.log.at(-1)?.summary, "Runner: Access PAD Campaign");
   assert.equal(match.snapshotForRole("log").log.at(-1)?.summary, "Runner: Access a card in remote 9");
 });
 
 test("while accessing PAD Campaign the Runner's card text and trash button name it (CR 7.1.2)", async () => {
   const match = await runAndAccessPad();
-  const runner = match.snapshotForToken(match.tokens.runner);
+  const runner = engineSnapshot(match, "runner");
   assert.equal(runner.glossary["pad-9"]?.title, "PAD Campaign");
   const trash = runner.legal.find((entry) => entry.intent.type === "trash_accessed");
   assert.ok(trash, runner.legal.map((entry) => entry.label).join(" | "));
@@ -145,17 +146,17 @@ test("while accessing PAD Campaign the Runner's card text and trash button name 
 
 test("the Runner sees the accessed PAD Campaign for the rest of the breach, and the spectator still does not (CR 7.3.1a)", async () => {
   const match = await runAndAccessPad();
-  const runner = match.snapshotForToken(match.tokens.runner);
+  const runner = engineSnapshot(match, "runner");
   assert.equal(runner.log.at(-1)?.summary, "Runner: Access PAD Campaign");
   assert.equal(rootTitle(match, "runner", "pad-9"), "PAD Campaign");
   // Leave PAD Campaign in place; Ash is still to be accessed.
   assert.ok(await step(match, (intent) => intent.type === "finish_access"));
   await toAccessOf(match, "ash-9");
   assert.equal(rootTitle(match, "runner", "pad-9"), "PAD Campaign");
-  assert.equal(match.snapshotForToken(match.tokens.runner).glossary["pad-9"]?.title, "PAD Campaign");
+  assert.equal(engineSnapshot(match, "runner").glossary["pad-9"]?.title, "PAD Campaign");
   assert.equal(rootTitle(match, "runner", "ash-9"), null);
   assert.equal(rootTitle(match, "spectator", "pad-9"), null);
-  assert.equal(JSON.stringify(match.snapshotForRole("spectator")).includes("PAD Campaign"), false);
+  assert.equal(JSON.stringify(engineSnapshot(match, "spectator")).includes("PAD Campaign"), false);
 });
 
 test("after the run no seat but the Corp names the accessed remote cards (CR 7.3.1a, 10.2.2a, 1.21.2a)", async () => {
@@ -176,9 +177,9 @@ test("after the run no seat but the Corp names the accessed remote cards (CR 7.3
     assert.equal(rootTitle(match, role, "pad-9"), null, role);
     assert.equal(rootTitle(match, role, "ash-9"), null, role);
   }
-  assert.equal(match.snapshotForToken(match.tokens.runner).glossary["pad-9"], undefined);
+  assert.equal(engineSnapshot(match, "runner").glossary["pad-9"], undefined);
   assert.equal(rootTitle(match, "corp", "pad-9"), "PAD Campaign");
   assert.equal(rootTitle(match, "corp", "ash-9"), "Ash 2X3ZB9CY");
-  assert.equal(JSON.stringify(match.snapshotForRole("spectator")).includes("PAD Campaign"), false);
-  assert.equal(JSON.stringify(match.snapshotForRole("spectator")).includes("Ash 2X3ZB9CY"), false);
+  assert.equal(JSON.stringify(engineSnapshot(match, "spectator")).includes("PAD Campaign"), false);
+  assert.equal(JSON.stringify(engineSnapshot(match, "spectator")).includes("Ash 2X3ZB9CY"), false);
 });

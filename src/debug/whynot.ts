@@ -128,7 +128,7 @@ export function whyNotRequest(body: unknown): WhyNotRequest {
   }
   const type = (intent as { type?: unknown }).type;
   if (typeof type !== "string" || !type) return { ok: false, status: 400, error: "intent needs a type." };
-  return { ok: true, match: found.match, seat, intent: found.match.resolveRefs(intent as Intent) };
+  return { ok: true, match: found.match, seat, intent: found.match.resolveRefs(intent as Intent, seat) };
 }
 
 /** Run a checked request on a copy of the match's live state, in the match's queue. */

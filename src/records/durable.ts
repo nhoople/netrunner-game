@@ -20,6 +20,8 @@ interface DurableRecord {
   id: string;
   tokens: Match["tokens"];
   opening: MatchOpening;
+  /** The key of the match's card refs, so a restart names cards as before. Older files have none. */
+  refKey?: string;
   log: GameLogEntry[];
   chat: ChatLine[];
 }
@@ -34,6 +36,7 @@ export function saveDurableMatch(dir: string, match: Match, opening: MatchOpenin
     id: match.id,
     tokens: match.tokens,
     opening,
+    refKey: match.refKey(),
     log: structuredClone(match.gameLog()) as GameLogEntry[],
     chat: match.chatRecord(),
   };
@@ -70,6 +73,7 @@ export function loadDurableMatches(dir: string): Match[] {
       id: record.id,
       tokens: record.tokens,
       setup: setupForOpening(opening),
+      ...(record.refKey ? { refKey: record.refKey } : {}),
       scenario: "scenario" in opening,
       opening,
       onRecord: (current) => saveDurableMatch(dir, current, opening),
@@ -108,6 +112,7 @@ function parseRecord(raw: string): DurableRecord | undefined {
       debug: tokens.debug as string,
     },
     opening,
+    ...(typeof body.refKey === "string" && /^[0-9a-f]{64}$/.test(body.refKey) ? { refKey: body.refKey } : {}),
     log: body.log as GameLogEntry[],
     chat: body.chat as ChatLine[],
   };
