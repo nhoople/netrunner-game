@@ -6,19 +6,22 @@ import { randomBytes } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import {
   abilityCost,
-  agendaPointsFor,
   applyIntent,
   autoWalk,
   createGame,
   effectiveEventPlayCost,
   effectiveOperationExtraClicks,
   getPublicView,
+  hiddenCards,
+  hostedCardViews,
   HQ_RANDOM_CANDIDATE,
   operationAndEventPlayCostIncreaseTotal,
   queryLegality,
-  runnerSeesAccessedCard,
+  redactSecretIds,
   type GameState,
+  type HiddenCards,
   type Intent,
+  type PublicView,
 } from "netrunner-engine";
 import type { MatchOpening } from "../setup/decks.js";
 import { openStop } from "./open-stops.js";
@@ -97,6 +100,8 @@ export interface GameLogEntry {
    * nobody else may (CR 4.6.3, 10.2.2a).
    */
   corpSummary?: string;
+  /** The other seat's line when it may see more than the spectator (its own facedown cards). */
+  opponentSummary?: string;
   /** Cards one seat looked at during this entry. Only that seat reads them (CR 1.21.2). */
   looked?: { by: Seat; text: string };
   /**
@@ -444,6 +449,13 @@ export class Match {
         publicSummary: privatePick
           ? `${seatLabel(seat)}${shown}`
           : `${seatLabel(seat)}: ${hiddenPick ?? describeIntent(this.state, legal.action, "spectator", offeredOn)}${shown}`,
+        ...(privatePick || hiddenPick
+          ? {}
+          : {
+              // The other seat may see more than a spectator: its own facedown
+              // cards (CR 1.21.2a, 10.2.3b).
+              opponentSummary: `${seatLabel(seat)}: ${describeIntent(this.state, legal.action, seat === "corp" ? "runner" : "corp", offeredOn)}${shown}`,
+            }),
         ...(accessedInstalled(offeredOn, accessed)
           ? { corpSummary: `${seatLabel(seat)}: ${accessedLabel(this.state, accessed)}${shown}` }
           : {}),
@@ -471,10 +483,13 @@ export class Match {
     return this.enqueue(() => {
       const role = this.requireRole(token);
       if (role !== "log") throw new MatchError("Restore the match from the log page");
-      if (!Number.isInteger(seq) || seq < 1 || seq > this.log.length) {
+      // `seq` numbers the lines the log page reads (`shownLog`).
+      const lines = readableEntries(this.log, "log");
+      if (!Number.isInteger(seq) || seq < 1 || seq > lines.length) {
         throw new MatchError("Unknown log position");
       }
-      if (seq < this.log.length) this.restoreTo(seq);
+      const through = lines[seq - 1]!.seq;
+      if (through < this.log.length) this.restoreTo(through);
       this.note();
       return this.snapshot(role);
     });
@@ -660,19 +675,18 @@ export class Match {
   private snapshot(role: ViewerRole): SeatSnapshot {
     if (role === "debug") return this.debugSnapshot();
     if (role === "log") return this.logSnapshot();
-    const secrets = secretIds(this.state, role);
+    // What this role may not see, from the engine's one seat filter
+    // (CR 1.21, 10.2). The view, the legal plays, the glossary and the log
+    // all read it.
+    const hidden = hiddenFor(this.state, role);
     const legalityStarted = performance.now();
     const rooms: ChatRoom[] = role === "spectator" ? ["table", "spectator"] : ["table"];
     const legality = queryLegality(this.state);
     const timings = this.timings(legalityStarted);
-    const view = role === "spectator" ? spectatorView(this.state) : seatView(this.state, role);
-    // The engine log names hidden cards. Players read the host log instead.
-    if (view && typeof view === "object" && "log" in view) {
-      delete (view as { log?: unknown }).log;
-    }
+    const view = role === "spectator" ? spectatorView(this.state, hidden) : seatView(this.state, role, hidden);
     const legal = this.legalFor(role, legality).map((entry) => ({
       ...entry,
-      intent: this.cloak(entry.intent, secrets) as Intent,
+      intent: this.cloak(entry.intent, hidden.ids) as Intent,
     }));
     const body = {
       v: PROTOCOL_VERSION,
@@ -680,16 +694,18 @@ export class Match {
       view,
       legal,
       log: shownLog(this.log, role),
-      logPosition: this.log.length,
+      logPosition: readableEntries(this.log, role).length,
       chat: rooms.flatMap((room) => this.chat.history(this.id, room)).sort((a, b) => a.seq - b.seq),
       result: this.result(),
       timing: timingWire(legality),
       timings,
-      glossary: glossary(this.state, role, secrets),
+      glossary: glossary(this.state, hidden),
       ...(this.scenario ? { scenario: true as const } : {}),
       ...(this.shownAccess && mayLookAtAccess(this.shownAccess, role) ? { access: this.shownAccess.card } : {}),
     };
-    return stripSecrets(body, secrets) as SeatSnapshot;
+    // Every card id this role may not hold is taken out, keys included
+    // (CR 4.1.5, 10.2.2a).
+    return redactSecretIds(body, hidden.ids) as SeatSnapshot;
   }
 
   /** The log page sees the shared record and the open timing step, not either hand. */
@@ -738,7 +754,7 @@ export class Match {
       },
       legal: [],
       log: shownLog(this.log, "log"),
-      logPosition: this.log.length,
+      logPosition: readableEntries(this.log, "log").length,
       chat: [],
       result: this.result(),
       timing: timingWire(legality),
@@ -758,24 +774,23 @@ export class Match {
 
   private legalFor(role: ViewerRole, legality = queryLegality(this.state)): LegalWire[] {
     if (role === "spectator" || role === "log") return [];
-    const secrets = secretIds(this.state, role);
+    const hidden = hiddenFor(this.state, role);
     const entries = playable(this.state, legality)
       .filter((entry) => entry.actor === role)
       .map((entry) => {
         const source = actionSource(entry.action.type);
         const grantId = grantingCardId(this.state, entry.action);
         const grant = grantId ? this.state.cards[grantId] : undefined;
-        const card =
-          source === "card" && grant && canSeeTitle(this.state, grant, role, secrets) ? grant.title : undefined;
+        const card = source === "card" && grant && !hidden.face.has(grant.id) ? grant.title : undefined;
         return {
           intent: entry.action,
-          label: describeIntent(this.state, entry.action, role),
+          label: describeIntent(this.state, entry.action, role, this.state, hidden),
           source,
           ...(card ? { card } : {}),
           cites: citeWire(entry.cites),
           // The anchor and target skip ids in a hand or deck this seat may not
           // see (CR 10.2.2a, CR 4.1.5).
-          ...legalPlacement(this.state, entry.action, secrets),
+          ...legalPlacement(this.state, entry.action, hidden.ids),
         };
       });
     const chosen = defaultIndex(entries.map((entry) => entry.intent));
@@ -792,7 +807,7 @@ export class Match {
     return token;
   }
 
-  private cloak(value: unknown, secrets: Set<string>): unknown {
+  private cloak(value: unknown, secrets: ReadonlySet<string>): unknown {
     if (typeof value === "string") return secrets.has(value) ? this.refFor(value) : value;
     if (Array.isArray(value)) return value.map((item) => this.cloak(item, secrets));
     if (value && typeof value === "object") {
@@ -831,6 +846,17 @@ function hiddenChoiceLabel(state: GameState, seat: Seat, intent: Intent): string
   const shown = getPublicView(state, other).pendingChoice?.options[index];
   if (!shown || !shown.id.startsWith("hidden:")) return undefined;
   return shown.label === "Hidden" ? "Choose a hidden card" : shown.label;
+}
+
+/** An option's label as `viewer`'s view shows it: a hidden one reads "Choose a hidden card". */
+function shownOptionLabel(state: GameState, viewer: Seat | "spectator", index: number): string | undefined {
+  const shown = getPublicView(state, viewer).pendingChoice?.options[index];
+  if (!shown) return undefined;
+  return shown.id.startsWith("hidden:")
+    ? shown.label === "Hidden"
+      ? "Choose a hidden card"
+      : shown.label
+    : shown.label;
 }
 
 /**
@@ -1081,26 +1107,37 @@ function seatLabel(seat: ViewerRole | "host"): string {
 }
 
 /**
- * A pass closes the priority window and is kept for replay, not for the record
- * the seats and the log page read (CR 9.2.4b).
+ * The log entries `role` reads. A pass closes the priority window and is kept
+ * for replay, not for the record the seats and the log page read (CR 9.2.4b);
+ * a seat-only entry is its seat's alone.
+ */
+function readableEntries(log: readonly GameLogEntry[], role: ViewerRole): GameLogEntry[] {
+  return log.filter(
+    (entry) => !(entry.ok && entry.intent?.type === "pass_window") && !(entry.seatOnly && role !== entry.seat),
+  );
+}
+
+/**
+ * The record `role` reads, numbered by its own lines. Numbering by the whole
+ * log would show the other seats a gap for each pick they may not know was
+ * asked, and how many there were (CR 10.2.2a, 10.2.2b): two facedown
+ * Subliminal Messagings make more private picks than the Corp's one stop.
  */
 function shownLog(log: readonly GameLogEntry[], role: ViewerRole): GameLogEntry[] {
-  const lines: GameLogEntry[] = [];
-  for (const entry of log) {
-    if (entry.ok && entry.intent?.type === "pass_window") continue;
-    if (entry.seatOnly && role !== entry.seat) continue;
+  return readableEntries(log, role).map((entry, index) => {
     const shown = publicLogEntry(entry);
     const summary =
       role === entry.seat || !entry.publicSummary
         ? shown.summary
         : role === "corp" && entry.corpSummary
           ? entry.corpSummary
-          : entry.publicSummary;
+          : role !== "spectator" && role !== "log" && entry.opponentSummary
+            ? entry.opponentSummary
+            : entry.publicSummary;
     // A look is seen by the player looking and no one else (CR 1.21.2).
     const looked = entry.looked && entry.looked.by === role ? entry.looked.text : "";
-    lines.push({ ...shown, summary: `${summary}${looked}` });
-  }
-  return lines;
+    return { ...shown, seq: index + 1, summary: `${summary}${looked}` };
+  });
 }
 
 function publicLogEntry(entry: GameLogEntry): GameLogEntry {
@@ -1114,29 +1151,14 @@ function publicLogEntry(entry: GameLogEntry): GameLogEntry {
   };
 }
 
-function secretIds(state: GameState, role: ViewerRole): Set<string> {
-  const ids = new Set<string>();
-  const hide = (side: Seat) => {
-    const player = side === "corp" ? state.corp : state.runner;
-    for (const id of player.hand) ids.add(id);
-    for (const id of player.deck) ids.add(id);
-  };
-  if (role === "debug") return ids;
-  if (role === "spectator" || role === "log") {
-    hide("corp");
-    hide("runner");
-  } else {
-    hide(role === "corp" ? "runner" : "corp");
-  }
-  const accessing = state.run?.accessingCardId;
-  if (accessing) ids.delete(accessing);
-  // A revealed card is shown to all players until the ability finishes or the
-  // card moves (CR 1.21.3, CR 1.21.6), so its id is not a secret meanwhile:
-  // the Corp can pick Invasion of Privacy's or Touch-ups' revealed cards.
-  for (const id of [...ids]) {
-    if (state.cards[id]?.revealing) ids.delete(id);
-  }
-  return ids;
+/**
+ * What `role` may not see, from the engine's one seat filter
+ * (`hiddenCards`, CR 1.21, 10.2): faces, and the card ids it may not hold.
+ * The log page reads what a spectator may; the debug page is not a seat.
+ */
+function hiddenFor(state: GameState, role: ViewerRole): HiddenCards {
+  if (role === "debug") return { face: new Set(), ids: new Set() };
+  return hiddenCards(state, role === "log" ? "spectator" : role);
 }
 
 /**
@@ -1174,10 +1196,10 @@ function printingFields(card: GameState["cards"][string]): { code?: string; imag
   return code ? { code, image: cardImageUrl(code, identityFaceIndex(card)) } : {};
 }
 
-function glossary(state: GameState, role: ViewerRole, secrets: Set<string>): Record<string, GlossaryCard> {
+function glossary(state: GameState, hidden: HiddenCards): Record<string, GlossaryCard> {
   const out: Record<string, GlossaryCard> = {};
   for (const card of Object.values(state.cards)) {
-    if (!canSeeTitle(state, card, role, secrets)) continue;
+    if (hidden.face.has(card.id)) continue;
     const ir = cardIr(card);
     const printed = printedTextFor(card.defId);
     const unsupported = (card as { unsupported?: string[] }).unsupported;
@@ -1384,51 +1406,19 @@ function lowerFirst(text: string): string {
   return text.charAt(0).toLowerCase() + text.slice(1);
 }
 
-function canSeeTitle(
-  state: GameState,
-  card: GameState["cards"][string],
-  role: ViewerRole,
-  secrets: Set<string>,
-): boolean {
-  // The Runner looks at the card being accessed, and so does the Corp unless
-  // it is accessed from R&D (CR 7.1.2). An installed card the Runner
-  // accessed stays visible to them for the rest of the breach (CR 7.3.1a).
-  // Accessing does not turn the card faceup, so nobody else sees it.
-  if (role === "runner" && runnerSeesAccessedCard(state, card.id)) return true;
-  if (card.id === state.run?.accessingCardId) {
-    if (role === "corp" && card.zone !== "corp:rd") return true;
-  }
-  if (secrets.has(card.id)) return false;
-  // Removed-from-game cards are open information (CR 4.9.6).
-  if (card.zone === "removed-from-game") return true;
-  if (card.zone === "corp:rd" || card.zone === "runner:stack") {
-    // A card in a deck is neither faceup nor facedown, so the flag says
-    // nothing (CR 1.21.1a). The player looking at it sees it (CR 1.21.2).
-    if (card.lookedBy) return card.lookedBy === role;
-    const deck = card.zone === "corp:rd" ? state.corp.deck : state.runner.deck;
-    if (deck.includes(card.id)) return false;
-    // Taken from the deck while an ability resolves: seen once revealed (CR 1.21.3).
-    return Boolean(card.faceup);
-  }
-  if (card.type === "identity") return true;
-  if (card.rezzed || card.faceup) return true;
-  if (role === "corp" && card.side === "corp") return true;
-  if (role === "runner" && card.side === "runner") return true;
-  return false;
-}
-
-/** The card on top of a discard pile. A facedown top omits the card id. */
-/** Advancement counters on an installed card are open when the face is not (CR 1.18.1, CR 10.2.3a). */
-function advancementField(card: { advancementCounters?: number } | undefined): { advancementCounters?: number } {
-  const count = card?.advancementCounters ?? 0;
-  return count > 0 ? { advancementCounters: count } : {};
+/** Advancement counters from the view: open when the face is not (CR 4.6.3, 10.2.3a). */
+function advancementField(count: number | null | undefined): { advancementCounters?: number } {
+  return count && count > 0 ? { advancementCounters: count } : {};
 }
 
 /**
- * A faceup or rezzed card's printing is open (CR 10.2.3a). A facedown card keeps its face hidden (CR 10.2.2a).
+ * A card's printing, when the viewer may see its face (CR 10.2.3a); otherwise only its status (CR 10.2.2a).
  * The printing code and its image link name the printing, not the instance.
  */
-function visibleFace(card: CardFace | undefined): {
+function visibleFace(
+  card: CardFace | undefined,
+  hidden: HiddenCards,
+): {
   title: string | null;
   rezzed?: boolean;
   type?: string;
@@ -1438,7 +1428,7 @@ function visibleFace(card: CardFace | undefined): {
 } {
   if (!card) return { title: null };
   const corpStatus = card.side === "corp" ? { rezzed: Boolean(card.rezzed) } : {};
-  if (!card.rezzed && !card.faceup) return { title: null, ...corpStatus };
+  if (hidden.face.has(card.id)) return { title: null, ...corpStatus };
   return {
     title: card.title,
     ...corpStatus,
@@ -1454,34 +1444,19 @@ function hostedField(card: { hostedCredits?: number } | undefined): { hosted?: n
   return count > 0 ? { hosted: count } : {};
 }
 
-function hostedCardsFor(state: GameState, hostId: string, viewer: Seat | "spectator") {
-  const host = state.cards[hostId];
-  if (!host) return [];
-  return (host.hostedCardIds ?? []).flatMap((hid) => {
-    const card = state.cards[hid];
-    if (!card) return [];
-    const faceOpen =
-      viewer === "spectator"
-        ? card.faceup
-        : card.faceup || card.side === viewer || (viewer === "runner" && runnerSeesAccessedCard(state, hid));
-    return [
-      {
-        id: hid,
-        title: faceOpen ? card.title : null,
-        type: faceOpen ? card.type : null,
-        faceup: card.faceup,
-        side: card.side,
-        ...(faceOpen ? printingFields(card) : {}),
-      },
-    ];
+/** Hosted cards from the engine's filter, with the printing of each one the viewer sees (CR 4.6.5). */
+function hostedCardsFor(state: GameState, hostId: string, hidden: HiddenCards) {
+  return hostedCardViews(state, hostId, hidden).map((card) => {
+    const printed = state.cards[card.id];
+    return card.title !== null && printed ? { ...card, ...printingFields(printed) } : card;
   });
 }
 
-function decorateInstalledIds(state: GameState, ids: readonly string[], viewer: Seat) {
+function decorateInstalledIds(state: GameState, ids: readonly string[], hidden: HiddenCards) {
   return ids.map((id) => {
     const card = state.cards[id];
     const hosted = hostedField(card);
-    const hostedCards = hostedCardsFor(state, id, viewer);
+    const hostedCards = hostedCardsFor(state, id, hidden);
     const chosenIceId = card?.chosenIceId;
     const marked =
       hosted.hosted || hostedCards.length || chosenIceId
@@ -1502,10 +1477,10 @@ function decorateServerSlot(
     id: string;
     hostedCards?: Array<{ id: string; title: string | null; type: string | null; faceup: boolean; side: string }>;
   },
-  viewer: Seat,
+  hidden: HiddenCards,
 ) {
   const hosted = hostedField(state.cards[card.id]);
-  const hostedCards = card.hostedCards ?? hostedCardsFor(state, card.id, viewer);
+  const hostedCards = card.hostedCards ?? hostedCardsFor(state, card.id, hidden);
   return {
     ...card,
     ...hosted,
@@ -1544,7 +1519,8 @@ function removedFromGameCards(state: GameState): Array<{
   });
 }
 
-function seatView(state: GameState, role: Seat) {
+/** A seat's view: the engine's `getPublicView` for that seat, with the table's extras. */
+function seatView(state: GameState, role: Seat, hidden: HiddenCards) {
   const view = getPublicView(state, role);
   const self = role === "corp" ? state.corp : state.runner;
   const opponent = role === "corp" ? state.runner : state.corp;
@@ -1552,19 +1528,19 @@ function seatView(state: GameState, role: Seat) {
     ...view,
     servers: view.servers.map((server) => ({
       ...server,
-      ice: server.ice.map((card) => decorateServerSlot(state, card, role)),
-      root: server.root.map((card) => decorateServerSlot(state, card, role)),
+      ice: server.ice.map((card) => decorateServerSlot(state, card, hidden)),
+      root: server.root.map((card) => decorateServerSlot(state, card, hidden)),
     })),
     self: {
       ...view.self,
       discardPileTop: discardPileTop(state, self.discardPile),
-      installed: decorateInstalledIds(state, view.self.installed, role),
+      installed: decorateInstalledIds(state, view.self.installed, hidden),
     },
     opponent: {
       ...view.opponent,
       discardPileCount: opponent.discardPile.length,
       discardPileTop: discardPileTop(state, opponent.discardPile),
-      installed: decorateInstalledIds(state, view.opponent.installed, role),
+      installed: decorateInstalledIds(state, view.opponent.installed, hidden),
     },
     badPublicity: state.corp.badPublicity ?? 0,
     badPublicityFund: view.badPublicityFund,
@@ -1573,28 +1549,34 @@ function seatView(state: GameState, role: Seat) {
   };
 }
 
-function spectatorView(state: GameState): unknown {
-  const corpView = getPublicView(state, "corp");
+/**
+ * The spectator's view, built from the engine's `getPublicView` for a
+ * spectator, who sees open information only (CR 10.2.3a): no hand, no deck,
+ * nothing a player looks at or accesses, and no facedown face.
+ */
+function spectatorView(state: GameState, hidden: HiddenCards): unknown {
+  const view = getPublicView(state, "spectator");
   const player = (side: Seat) => {
     const p = side === "corp" ? state.corp : state.runner;
-    const seat = side === "corp" ? corpView.self : corpView.opponent;
+    // For a spectator the engine's `self` is the Corp and `opponent` the Runner.
+    const seat: PublicView["self"] | PublicView["opponent"] = side === "corp" ? view.self : view.opponent;
     return {
-      clicks: p.clicks,
-      credits: p.credits,
-      tags: p.tags,
-      handCount: p.hand.length,
-      deckCount: p.deck.length,
+      clicks: seat.clicks,
+      credits: seat.credits,
+      tags: seat.tags,
+      handCount: seat.handCount,
+      deckCount: seat.deckCount,
       discardPileCount: p.discardPile.length,
-      scorePoints: agendaPointsFor(state, side),
-      identityId: p.identityId,
+      scorePoints: seat.scorePoints,
+      identityId: seat.identityId,
       identity: state.cards[p.identityId] ? displayTitle(state.cards[p.identityId]!) : null,
-      link: p.link,
+      link: seat.link,
       badPublicity: side === "corp" ? (p.badPublicity ?? 0) : undefined,
       playArea: seat.playArea,
-      installed: p.installed.map((id) => {
+      installed: seat.installed.map((id) => {
         const card = state.cards[id];
-        const face = visibleFace(card);
-        const hostedCards = hostedCardsFor(state, id, "spectator");
+        const face = visibleFace(card, hidden);
+        const hostedCards = hostedCardsFor(state, id, hidden);
         return {
           id,
           title: face.title ?? "card",
@@ -1607,7 +1589,7 @@ function spectatorView(state: GameState): unknown {
           ...(hostedCards.length ? { hostedCards } : {}),
         };
       }),
-      scoreArea: p.scoreArea.map((id) => visibleFace(state.cards[id])).filter((face) => face.title),
+      scoreArea: seat.scoreArea.map((id) => visibleFace(state.cards[id], hidden)).filter((face) => face.title),
       discardPileFaceup: p.discardPile
         .filter((id) => state.cards[id]?.faceup)
         .map((id) => state.cards[id]?.title)
@@ -1617,68 +1599,44 @@ function spectatorView(state: GameState): unknown {
   };
   return {
     viewer: "spectator",
-    turnNumber: state.turnNumber,
-    activeSide: state.activeSide,
-    timingKey: state.timingKey,
-    done: state.done,
-    winner: state.winner,
+    turnNumber: view.turnNumber,
+    activeSide: view.activeSide,
+    timingKey: view.timingKey,
+    done: view.done,
+    winner: view.winner,
     badPublicity: state.corp.badPublicity ?? 0,
-    badPublicityFund: state.badPublicityFund ?? 0,
-    setAside: corpView.setAside.map((card) => ({
-      ...card,
-      // Spectator sees facedown set-aside as location only (CR 4.8.6 / 4.8.7).
-      title: card.faceup ? card.title : null,
-      type: card.faceup ? card.type : null,
-    })),
+    badPublicityFund: view.badPublicityFund,
+    // Facedown set-aside cards are open as a location only (CR 4.8.6, 4.8.7).
+    setAside: view.setAside,
     removedFromGame: removedFromGameCards(state),
     corp: player("corp"),
     runner: player("runner"),
-    servers: Object.values(state.servers).map((server) => ({
+    servers: view.servers.map((server) => ({
       id: server.id,
-      ice: server.ice.map((id) => {
-        const card = state.cards[id];
-        const hostedCards = hostedCardsFor(state, id, "spectator");
+      ice: server.ice.map((slot) => {
+        const card = state.cards[slot.id];
+        const hostedCards = hostedCardsFor(state, slot.id, hidden);
         return {
-          id,
-          ...visibleFace(card),
-          ...advancementField(card),
+          id: slot.id,
+          ...visibleFace(card, hidden),
+          ...advancementField(slot.advancementCounters),
           ...hostedField(card),
           ...(hostedCards.length ? { hostedCards } : {}),
         };
       }),
-      root: server.root.map((id) => {
-        const card = state.cards[id];
-        const hostedCards = hostedCardsFor(state, id, "spectator");
+      root: server.root.map((slot) => {
+        const card = state.cards[slot.id];
+        const hostedCards = hostedCardsFor(state, slot.id, hidden);
         return {
-          id,
-          ...visibleFace(card),
-          ...advancementField(card),
+          id: slot.id,
+          ...visibleFace(card, hidden),
+          ...advancementField(slot.advancementCounters),
           ...hostedField(card),
           ...(hostedCards.length ? { hostedCards } : {}),
         };
       }),
     })),
   };
-}
-
-function stripSecrets(value: unknown, secrets: Set<string>): unknown {
-  if (typeof value === "string") {
-    if (secrets.has(value)) return null;
-    let out = value;
-    for (const id of secrets) {
-      if (out.includes(id)) out = out.split(id).join("[hidden]");
-    }
-    return out;
-  }
-  if (Array.isArray(value)) return value.map((item) => stripSecrets(item, secrets));
-  if (value && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [key, item] of Object.entries(value)) {
-      out[key] = stripSecrets(item, secrets);
-    }
-    return out;
-  }
-  return value;
 }
 
 export function sameIntent(left: Intent, right: Intent): boolean {
@@ -1768,8 +1726,9 @@ export function describeIntent(
   intent: Intent,
   viewer?: ViewerRole,
   offeredOn: GameState = state,
+  hidden: HiddenCards | undefined = viewer ? hiddenFor(state, viewer) : undefined,
 ): string {
-  const name = seenTitle(state, "cardId" in intent ? intent.cardId : undefined, viewer);
+  const name = seenTitle(state, "cardId" in intent ? intent.cardId : undefined, hidden);
   switch (intent.type) {
     case "keep_starting_hand":
       return "Keep this hand";
@@ -1834,20 +1793,29 @@ export function describeIntent(
         ? state.cards[state.corp.identityId]
         : state.cards[state.runner.identityId];
       return withCard(
-        seenTitle(state, source?.id, viewer) === "a card" ? undefined : source?.title,
+        seenTitle(state, source?.id, hidden) === "a card" ? undefined : source?.title,
         describeAbility(identity?.label ?? "Identity ability", identity ? abilityCost(identity, state, source) : {}),
       );
     }
     case "choose_option": {
-      const option = state.pendingChoice?.options.find((item) => item.id === intent.optionId);
-      const source = state.cards[state.pendingChoice?.sourceId ?? ""];
-      const sourceTitle = seenTitle(state, source?.id, viewer);
-      return withCard(sourceTitle === "a card" ? undefined : source?.title, option?.label ?? "Choose");
+      // The choice was open on the board the pick was offered on; after the
+      // pick it is gone (FX-expose). A reader who is not the chooser reads
+      // the option as the engine's view shows it to them (CR 10.2.3a).
+      const choice = offeredOn.pendingChoice ?? state.pendingChoice;
+      const index = choice?.options.findIndex((item) => item.id === intent.optionId) ?? -1;
+      const reader = viewer === "log" ? "spectator" : viewer;
+      const label =
+        reader && reader !== "debug" && reader !== choice?.chooser
+          ? shownOptionLabel(offeredOn, reader, index)
+          : choice?.options[index]?.label;
+      const source = offeredOn.cards[choice?.sourceId ?? ""];
+      const sourceTitle = seenTitle(offeredOn, source?.id, viewer ? hiddenFor(offeredOn, viewer) : undefined);
+      return withCard(sourceTitle === "a card" ? undefined : source?.title, label ?? "Choose");
     }
     case "break_subroutine": {
       const breaker = state.cards[intent.breakerId];
       return priced(
-        `Break subroutine ${intent.subIndex + 1} with ${seenTitle(state, breaker?.id, viewer)}`,
+        `Break subroutine ${intent.subIndex + 1} with ${seenTitle(state, breaker?.id, hidden)}`,
         0,
         breaker?.breaker?.breakCredits ?? 0,
       );
@@ -1921,11 +1889,12 @@ function onServer(intent: Intent): string {
   return ` on ${serverName(intent.serverId)}`;
 }
 
-function seenTitle(state: GameState, id: string | undefined, viewer?: ViewerRole): string {
+/** A card's title, or "a card" when `hidden` (the reader's hidden set) holds its face. */
+function seenTitle(state: GameState, id: string | undefined, hidden?: HiddenCards): string {
   if (!id) return "a card";
   const card = state.cards[id];
   if (!card) return "a card";
-  if (viewer && !canSeeTitle(state, card, viewer, secretIds(state, viewer))) return "a card";
+  if (hidden?.face.has(card.id)) return "a card";
   return card.title;
 }
 

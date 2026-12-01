@@ -793,6 +793,7 @@ test("declining to rez an installed asset is not written to the log", async () =
   assert.ok(install);
   await match.submit(match.tokens.corp, "install", install.intent);
   const installed = match.snapshotForToken(match.tokens.corp);
+  // Each role numbers the lines it reads; the passes are not among them.
   const installSeq = installed.log.at(-1)!.seq;
   assert.match(installed.log.at(-1)?.summary ?? "", /Install /);
   const decline = installed.legal.find((item) => item.intent.type === "pass_window");
@@ -805,7 +806,7 @@ test("declining to rez an installed asset is not written to the log", async () =
       false,
     );
     assert.equal(shown.log.at(-1)?.seq, installSeq);
-    assert.ok(shown.logPosition > installSeq);
+    assert.equal(shown.logPosition, installSeq);
   }
   assert.match(JSON.stringify(match.gameLog()), /Pass/);
   const rewound = await match.seek(match.tokens.log, installSeq);
