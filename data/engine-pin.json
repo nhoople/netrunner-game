@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.10",
+  "tag": "v1.148.11",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for FX-card-id (engine #1108): a card a seat saw once cannot be followed into a zone that hides it (CR 1.12.1, 10.2.2a). Views name card objects by refs that change when a card changes zones, keyed by a per-match secret (keySeatRefs); a card a viewer cannot track gets a new ref each action; hosts map refs back with fromSeatRefs. Cards pin v1.148.2 unchanged."
+  "notes": "Maintenance release for FX-urtica (engine #1110, #1111): pins cards v1.148.3 (cards #325), no engine src/ change. Urtica Cipher, Mr. Hendrik, Cerebral Overwriter and Chekist Scion fire their access ability only while installed (CR 1.2.1, 7.2.1); Urtica Cipher and Clearinghouse can be advanced (CR 1.18.3)."
 }
