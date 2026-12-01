@@ -19,6 +19,19 @@ import { VisibilityWatch } from "../../src/visibility/visibility-fuzz.js";
 const CORP_DECK = ["hedge-fund", "hedge-fund", "hedge-fund", "hedge-fund", "hedge-fund"];
 const RUNNER_DECK = ["sure-gamble", "sure-gamble", "sure-gamble", "sure-gamble", "sure-gamble"];
 
+/** The Corp's turn begins after a Runner turn with no run; Archives holds these cards facedown. */
+function facedownTurn(discardFacedown: string[]): VisibilityWatch {
+  const checked = checkScenario({
+    turn: "corp",
+    start: "turn",
+    turnNumber: 3,
+    corp: { identity: "the-syndicate-profit-over-principle", hand: ["hedge-fund"], deck: CORP_DECK, discardFacedown },
+    runner: { identity: "the-catalyst-convention-breaker", hand: ["sure-gamble"], deck: RUNNER_DECK },
+  });
+  if (!checked.ok) throw new Error(checked.error);
+  return new VisibilityWatch(createMatch({ setup: scenarioSetup(checked.scenario, 7), scenario: true }), "startup", 7);
+}
+
 /** The Corp's turn begins after a Runner turn with no run; Archives holds a facedown Subliminal Messaging. */
 function subliminalTurn(faceup = false): VisibilityWatch {
   const checked = checkScenario({
@@ -105,4 +118,37 @@ test("a faceup Subliminal Messaging's offer is open: the Runner's snapshot shows
   const runner = view(w.snaps.runner);
   assert.ok(runner.pendingChoice, "the Runner sees the open choice");
   forgetMatch(w.match.id);
+});
+
+test("the Runner and the spectator read the same log and view whether Archives hides two Subliminal Messagings or none, through the Corp's turn begin (decided 2026-11-21; CR 10.2.2b)", async () => {
+  /** Answer the Corp's private turn-begin picks (decline or go on) until it may act. */
+  async function throughTurnBegin(w: VisibilityWatch): Promise<void> {
+    for (let i = 0; i < 6 && w.state.pendingChoice; i += 1) {
+      const entry =
+        w.snaps.corp.legal.find((item) => /Decline$|Continue$/.test(item.label)) ??
+        w.snaps.corp.legal.find((item) => item.intent.type === "choose_option");
+      assert.ok(entry, w.snaps.corp.legal.map((item) => item.label).join(" | "));
+      assert.equal(await w.submit("corp", entry.intent), true);
+    }
+  }
+  const seen = (w: VisibilityWatch, viewer: "runner" | "spectator") => {
+    const snap = w.snaps[viewer];
+    const view = snap.view as { timingKey: string; pendingChoice?: unknown };
+    return {
+      log: snap.log.map((entry) => `${entry.seq}. ${entry.summary}`),
+      logPosition: snap.logPosition,
+      timingKey: view.timingKey,
+      pendingChoice: view.pendingChoice ?? null,
+    };
+  };
+  const two = facedownTurn(["subliminal-messaging", "subliminal-messaging"]);
+  const none = facedownTurn(["hedge-fund", "hedge-fund"]);
+  for (const viewer of ["runner", "spectator"] as const)
+    assert.deepEqual(seen(two, viewer), seen(none, viewer), viewer);
+  await throughTurnBegin(two);
+  await throughTurnBegin(none);
+  for (const viewer of ["runner", "spectator"] as const)
+    assert.deepEqual(seen(two, viewer), seen(none, viewer), viewer);
+  forgetMatch(two.match.id);
+  forgetMatch(none.match.id);
 });

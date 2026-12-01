@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.8",
+  "tag": "v1.148.9",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for CR audit area 3, swap (engine #1096): every swap goes through one procedure, swapCards (CR 8.8.1–8.8.4d). Tāo Salonga swaps any 2 installed ice the Runner picks; Toshiyuki Sakai, Tatu-Bola, Allele Repression, Metamorph and Inversificator play as printed; the Runner keeps their position through a swap and follows an encountered ice that moves (CR 6.2.7b–e). Corp swap choices over HQ hide how many options they have (CR 10.2.2a). Cards pin v1.148.2 unchanged."
+  "notes": "Maintenance release for CR audit area 4, visibility (engine #1105): one seat filter decides what the Corp, the Runner and a spectator may see (hiddenCards, redactSecretIds, getPublicView for every viewer; CR 1.21, 10.2). Access no longer turns cards faceup and the Runner keeps seeing accessed cards for the breach (CR 7.3.1a); the Corp no longer holds R&D ids during an access (CR 7.1.2, 4.1.5); reveal costs reveal, expose is a reveal, looks are recorded; the Corp gets a private turn-begin stop whenever a facedown Subliminal Messaging offer could exist (decided 2026-11-21). Cards pin v1.148.2 unchanged."
 }

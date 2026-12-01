@@ -5,12 +5,12 @@
  * Plays seeded matches through `Match`, choosing each move at random from the
  * legal intents in the seats' snapshots. After every applied intent it takes
  * the Corp, Runner and spectator snapshots exactly as a client receives them
- * (after `stripSecrets`) and walks each one as JSON for a card id or a card
+ * (after `redactSecretIds`) and walks each one as JSON for a card id or a card
  * title that viewer may not see.
  *
  * The oracle (`hiddenFrom`) is built from the raw engine state and the
  * Comprehensive Rules (pin v26.03), not from `getPublicView`,
- * `seatVisibility` or the game's `canSeeTitle`, which are what is under test.
+ * `seatVisibility` (`hiddenCards`), which are what is under test.
  *
  * Hidden classes and the rule each one follows:
  * - `hand`: HQ and the grip are hidden from the other player (CR 10.2.2a).
@@ -35,7 +35,9 @@
  *   (CR 1.21.3, CR 1.21.4). The engine records a reveal as titles without ids
  *   (`state.reveals`), so a title revealed by this intent is allowed for every
  *   viewer at this step only. A look (`state.looks`) is allowed the same way,
- *   for the player who looked only (CR 1.21.2).
+ *   for the player who looked only (CR 1.21.2). The record of a reveal stays
+ *   open: a title in the game's reveal record may appear in `view.reveals`
+ *   and in the "reveals" part of a log line at any later step (CR 1.21.3).
  * - the spectator sees open information only (CR 10.2.3a): a card is open to
  *   the spectator when it is open to both players, leaving out looks, which
  *   are not shown to anyone else (CR 1.21.2). A card the Runner accesses from
@@ -231,6 +233,8 @@ interface CheckContext {
   onlyHidden: Map<string, Hidden>;
   /** Titles revealed by this intent (CR 1.21.3). */
   revealed: Set<string>;
+  /** Titles in the game's reveal record, which every player saw (CR 1.21.3). */
+  recorded: Set<string>;
   /** `path\0value` pairs from the previous snapshot. */
   previous: Set<string>;
   seen: Set<string>;
@@ -281,6 +285,20 @@ function walk(ctx: CheckContext, value: unknown, path: string, keyedBy: string |
   }
 }
 
+/**
+ * True when `title` is named in a record of a reveal: the view's reveal
+ * record, or the "reveals" part of a log line. Both players saw it when it
+ * was revealed (CR 1.21.3), so the record stays open after the reveal ends
+ * (CR 1.21.6 ends the showing, not the knowing).
+ */
+function inRevealRecord(ctx: CheckContext, path: string, text: string, title: string): boolean {
+  if (!ctx.recorded.has(title)) return false;
+  if (path.startsWith("view.reveals[]")) return true;
+  if (path !== "log[].summary") return false;
+  const at = text.indexOf(" reveals ");
+  return at >= 0 && mentions(text.slice(at), title);
+}
+
 function checkString(ctx: CheckContext, text: string, path: string): void {
   const pair = `${path}\0${text}`;
   ctx.seen.add(pair);
@@ -295,7 +313,7 @@ function checkString(ctx: CheckContext, text: string, path: string): void {
   }
   if (ctx.previous.has(pair)) return;
   for (const [title, hidden] of ctx.onlyHidden) {
-    if (mentions(text, title)) report(ctx, "title", hidden, path, text);
+    if (mentions(text, title) && !inRevealRecord(ctx, path, text, title)) report(ctx, "title", hidden, path, text);
   }
 }
 
@@ -333,6 +351,7 @@ export function checkSnapshot(
     secretIds,
     onlyHidden,
     revealed,
+    recorded: new Set((state.reveals ?? []).flatMap((event) => event.cards.map((card) => card.title))),
     previous,
     seen: new Set(),
     found: [],

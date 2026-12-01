@@ -94,6 +94,14 @@ test("a scenario that starts at the turn lets the engine grant clicks and the Co
   // (R)(S) window before its mandatory draw (CR 5.6.1b, 10.2.2a).
   assert.equal(rawState(match).timingKey, "corp.drawPaw");
   await match.submit(match.tokens.corp, "pass-draw-window", { type: "pass_window" });
+  // Archives holds a facedown card and the Runner made no run, so the Corp
+  // gets its private stop before the draw, the same stop a facedown
+  // Subliminal Messaging's offer would make (area 4, decided 2026-11-21).
+  assert.deepEqual(
+    rawState(match).pendingChoice?.options.map((option) => option.id),
+    ["continue"],
+  );
+  await match.submit(match.tokens.corp, "continue", { type: "choose_option", optionId: "continue" });
   const state = rawState(match);
   assert.equal(state.activeSide, "corp");
   assert.equal(state.corp.clicks, 3);

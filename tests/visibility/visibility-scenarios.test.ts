@@ -104,6 +104,8 @@ function absentFrom(w: VisibilityWatch, title: string, viewers: readonly Viewer[
   direct.set(w, found);
   for (const viewer of viewers) {
     for (const hit of titlePaths(w.state, w.snaps[viewer], title)) {
+      // The record of a reveal stays open: both players saw it (CR 1.21.3).
+      if (revealed(w.state, title) && inRevealRecord(hit.path, hit.value, title)) continue;
       found.push({
         viewer,
         kind: "title",
@@ -117,6 +119,19 @@ function absentFrom(w: VisibilityWatch, title: string, viewers: readonly Viewer[
       });
     }
   }
+}
+
+/** True when the game's reveal record holds `title` (CR 1.21.3). */
+function revealed(state: GameState, title: string): boolean {
+  return (state.reveals ?? []).some((event) => event.cards.some((card) => card.title === title));
+}
+
+/** A title named in the view's reveal record, or in the "reveals" part of a log line. */
+function inRevealRecord(path: string, value: string, title: string): boolean {
+  if (path.startsWith("view.reveals[]")) return true;
+  if (path !== "log[].summary") return false;
+  const at = value.indexOf(" reveals ");
+  return at >= 0 && value.slice(at).includes(title);
 }
 
 /** Compare a scenario's leaks with its baseline entries. */
