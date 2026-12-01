@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.9",
+  "tag": "v1.148.10",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for CR audit area 4, visibility (engine #1105): one seat filter decides what the Corp, the Runner and a spectator may see (hiddenCards, redactSecretIds, getPublicView for every viewer; CR 1.21, 10.2). Access no longer turns cards faceup and the Runner keeps seeing accessed cards for the breach (CR 7.3.1a); the Corp no longer holds R&D ids during an access (CR 7.1.2, 4.1.5); reveal costs reveal, expose is a reveal, looks are recorded; the Corp gets a private turn-begin stop whenever a facedown Subliminal Messaging offer could exist (decided 2026-11-21). Cards pin v1.148.2 unchanged."
+  "notes": "Maintenance release for FX-card-id (engine #1108): a card a seat saw once cannot be followed into a zone that hides it (CR 1.12.1, 10.2.2a). Views name card objects by refs that change when a card changes zones, keyed by a per-match secret (keySeatRefs); a card a viewer cannot track gets a new ref each action; hosts map refs back with fromSeatRefs. Cards pin v1.148.2 unchanged."
 }
