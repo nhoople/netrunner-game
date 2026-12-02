@@ -19,6 +19,11 @@ jobs:
         run: npm run fetch-engine
       - name: Install
         run: npm ci
+      # Dependabot cannot update npm here (see .github/dependabot.yml), so this
+      # step stands in for its security updates: a high or critical advisory in
+      # a runtime dependency (the match host's ws, the engine's) fails CI.
+      - name: Security audit (runtime dependencies)
+        run: npm audit --omit=dev --audit-level=high
       - name: Build pinned engine
         run: npm run build:engine
       - name: Fetch pinned cards and rules
