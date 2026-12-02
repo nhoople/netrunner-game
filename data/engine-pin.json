@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.12",
+  "tag": "v1.148.13",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for paired cut A1 (engine #1112, #1113): pins cards v1.148.4 (cards #326). About 20 cards play as printed (CR 1.2.1); an icebreaker's interface abilities come from the card data's interface flag (CR 3.9.5e, 3.9.5g); may_resolve_subroutine_on_rezzed_ice is renamed resolve_subroutine_on_rezzed_ice."
+  "notes": "Maintenance release for paired cut A2 (engine #1114, #1115): pins cards v1.148.5 (cards #327, #328). 265 area 1–4 conditional and play abilities carry labels in printed wording; Brahman's encounter-end ability comes from the card data (CR 9.3.7c) and its flag reader is deleted."
 }
