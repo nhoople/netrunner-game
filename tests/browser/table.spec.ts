@@ -8,6 +8,9 @@ import { saveView, WIDTHS } from "./screenshots";
 
 test.use({ viewport: WIDTHS.desktop });
 
+const brokenOnPurpose: number = "1";
+void brokenOnPurpose;
+
 test("the table lobby offers to create a match", async ({ page }, testInfo) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Netrunner test table" })).toBeVisible();
