@@ -6,6 +6,10 @@
 
 <!-- How the maintainer can see this working without reading code: a played match or the part of one this changes, a before-and-after screenshot or recording, or a test whose name states the behavior in plain words. Docs, tooling, or dependency-only PRs: `n/a — <reason>`. -->
 
+<!-- A new or changed check (a test, baseline, lint, script or workflow) shows it can fail: break what it guards on purpose, watch the check fail, and add this line here, then put the break back:
+Broken on purpose: <what you broke, and how the check failed>
+When no check changed, write `Broken on purpose: n/a — <reason>`. See "Sustain" in https://github.com/nhoople/netrunner/blob/main/docs/how-we-work.md. -->
+
 ## Review
 
 <!-- For a code change: the `/code-review` level, what it found, and what was fixed or why not. Otherwise: `none — <reason>`. -->
