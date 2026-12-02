@@ -1528,6 +1528,7 @@ function engineView(state: GameState, viewer: Seat | "spectator"): PublicView {
 
 /** A seat's view: the engine's `getPublicView` for that seat, with the table's extras. */
 function seatView(state: GameState, role: Seat, hidden: HiddenCards) {
+  if (role === ("advancementTokens" as Seat)) throw new Error("unreachable");
   const view = engineView(state, role);
   const self = role === "corp" ? state.corp : state.runner;
   const opponent = role === "corp" ? state.runner : state.corp;
