@@ -27,7 +27,7 @@
   },
   "dependencies": {
     "netrunner-engine": "file:./deps/netrunner-engine",
-    "ws": "^8.18.3"
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
