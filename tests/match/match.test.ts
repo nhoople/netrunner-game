@@ -638,7 +638,7 @@ test("card abilities are marked separately from basic actions", () => {
   assert.equal(actionSource("choose_option"), "card");
 });
 
-test("smartware starts empty and cannot pay from an empty pool", () => {
+test("smartware starts empty, loads 3 credits for a click, and has no click ability to take them", () => {
   const state = learnToPlaySetup(SEED);
   const card = Object.values(state.cards).find((item) => item.defId === "smartware-distributor");
   assert.ok(card);
@@ -699,28 +699,19 @@ test("smartware starts empty and cannot pay from an empty pool", () => {
   assert.equal(loaded.ok, true);
   if (!loaded.ok) return;
   assert.equal(loaded.state.cards[card.id]?.hostedCredits, 3);
-  const before = loaded.state.runner.credits;
-  const paid = applyIntent(atTakeAction(loaded.state), take);
-  assert.equal(paid.ok, true);
-  if (!paid.ok) return;
-  assert.equal(paid.state.runner.credits, before + 1);
-  assert.equal(paid.state.cards[card.id]?.hostedCredits, 2);
-  assert.equal(paid.state.runner.installed.includes(card.id), true);
-  paid.state.cards[card.id]!.hostedCredits = 1;
-  const last = applyIntent(atTakeAction(paid.state), take);
-  assert.equal(last.ok, true);
-  if (!last.ok) return;
-  assert.equal(last.state.cards[card.id]?.hostedCredits, 0);
-  assert.equal(last.state.runner.installed.includes(card.id), true);
-  const back = atTakeAction(last.state);
-  const offered = queryLegality(back).legal.some(
-    (entry) => entry.action.type === "use_paid_ability" && entry.action.abilityId === "smartware-take",
+  // Taking a credit is not a click ability: Smartware Distributor gives 1
+  // when the Runner's turn begins (cards v1.148.4, CR 1.2.1), so the take
+  // is never offered and its old ability id is refused.
+  const ready = atTakeAction(loaded.state);
+  assert.equal(
+    queryLegality(ready).legal.some(
+      (entry) => entry.action.type === "use_paid_ability" && entry.action.abilityId === "smartware-take",
+    ),
+    false,
   );
-  assert.equal(offered, false);
-  const empty = applyIntent(back, take);
-  assert.equal(empty.ok, false);
-  assert.equal(last.state.runner.installed.includes(card.id), true);
-  assert.equal(last.state.runner.credits, before + 2);
+  const refused = applyIntent(ready, take);
+  assert.equal(refused.ok, false);
+  assert.equal(ready.cards[card.id]?.hostedCredits, 3);
 });
 
 test("the runner does not learn the name of an unrezzed Corp install", async () => {

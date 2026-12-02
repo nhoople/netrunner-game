@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.11",
+  "tag": "v1.148.12",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for FX-urtica (engine #1110, #1111): pins cards v1.148.3 (cards #325), no engine src/ change. Urtica Cipher, Mr. Hendrik, Cerebral Overwriter and Chekist Scion fire their access ability only while installed (CR 1.2.1, 7.2.1); Urtica Cipher and Clearinghouse can be advanced (CR 1.18.3)."
+  "notes": "Maintenance release for paired cut A1 (engine #1112, #1113): pins cards v1.148.4 (cards #326). About 20 cards play as printed (CR 1.2.1); an icebreaker's interface abilities come from the card data's interface flag (CR 3.9.5e, 3.9.5g); may_resolve_subroutine_on_rezzed_ice is renamed resolve_subroutine_on_rezzed_ice."
 }
