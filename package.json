@@ -26,6 +26,7 @@
     "node": ">=26"
   },
   "dependencies": {
+    "lodash": "^4.17.15",
     "netrunner-engine": "file:./deps/netrunner-engine",
     "ws": "^8.23.1"
   },
