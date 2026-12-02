@@ -8,6 +8,13 @@ name: PR body
 on:
   pull_request:
     types: [opened, edited, reopened, synchronize]
+  # pull_request runs the PR's own copy of this file, so a PR could skip the
+  # check by editing it (TL-check-audit). pull_request_target runs the base
+  # branch's copy. It is safe here because the job checks out and runs no PR
+  # code: it reads only the PR body. Once this is on master, the pull_request
+  # trigger above goes, and the check runs only from the base branch.
+  pull_request_target:
+    types: [opened, edited, reopened, synchronize]
 
 permissions:
   contents: read

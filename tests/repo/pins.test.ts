@@ -48,6 +48,57 @@ test("fetched engine and data tags match the declared pins", () => {
   }
 });
 
+interface LockFile {
+  packages: Record<string, { version?: string } | undefined>;
+}
+
+const FETCH_ENGINE =
+  "deps/netrunner-engine was stale when npm install rewrote the lock. Run `git checkout -- package-lock.json && npm run fetch-engine && npm install`, then commit the lock only if it still changed.";
+
+/**
+ * What is wrong with the engine entry in `lock` for an engine pinned at
+ * `pinTag`, and with the fetched copy at `depsVersion`, or [] when both
+ * match. npm install records the version of whatever deps/netrunner-engine
+ * holds, so a stale copy rewrites the lock to an older engine, and `npm ci`
+ * accepts it (a `file:` link).
+ */
+function engineLockProblems(lock: LockFile, pinTag: string, depsVersion: string | null): string[] {
+  const pinned = pinTag.replace(/^v/, "");
+  const problems: string[] = [];
+  const locked = lock.packages["deps/netrunner-engine"]?.version;
+  if (locked !== pinned)
+    problems.push(
+      `package-lock.json records netrunner-engine ${locked ?? "(none)"}, but data/engine-pin.json pins ${pinTag}: ${FETCH_ENGINE}`,
+    );
+  if (depsVersion !== null && depsVersion !== pinned)
+    problems.push(
+      `deps/netrunner-engine holds ${depsVersion}, but data/engine-pin.json pins ${pinTag}: run npm run fetch-engine.`,
+    );
+  return problems;
+}
+
+test("a package-lock.json written from a stale deps/netrunner-engine fails and says to run fetch-engine", () => {
+  const lock = (version: string): LockFile => ({ packages: { "deps/netrunner-engine": { version } } });
+  assert.deepEqual(engineLockProblems(lock("1.148.13"), "v1.148.13", "1.148.13"), []);
+  const [stale] = engineLockProblems(lock("1.148.12"), "v1.148.13", "1.148.13");
+  assert.match(stale ?? "", /records netrunner-engine 1\.148\.12, but data\/engine-pin\.json pins v1\.148\.13/);
+  assert.match(stale ?? "", /run fetch-engine/);
+  const local = engineLockProblems(lock("1.148.12"), "v1.148.13", "1.148.12");
+  assert.equal(local.length, 2);
+  assert.match(local[1] ?? "", /deps\/netrunner-engine holds 1\.148\.12.*run npm run fetch-engine/);
+});
+
+test("package-lock.json and deps/netrunner-engine hold the pinned engine", () => {
+  const enginePin = readJson<PinFile>(join(root, "data/engine-pin.json"));
+  const lock = readJson<LockFile>(join(root, "package-lock.json"));
+  // A local symlink to a sibling engine checkout may hold another version (see above).
+  const depsPath = join(root, "deps/netrunner-engine");
+  const depsVersion = lstatSync(depsPath).isSymbolicLink()
+    ? null
+    : readJson<{ version: string }>(join(depsPath, "package.json")).version;
+  assert.deepEqual(engineLockProblems(lock, enginePin.tag, depsVersion), []);
+});
+
 test("pinned rules index and card pool load", () => {
   const index = readJson<CrIndex>(join(root, "vendor/cr-data/index.json"));
   assert.equal(typeof index.numbers["1.2.1"], "string");
