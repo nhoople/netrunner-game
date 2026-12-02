@@ -25,7 +25,6 @@ Every folder in the repo has a row here. `tests/repo/layout.test.ts` fails on a 
 | `src/` | The match host. The two entry points sit at the top: `server.ts` (`npm start`) and `check.ts` (`npm run check`) |
 | `src/match/` | One match: applying intents, the snapshot each seat, spectator and log viewer receives, where each legal entry sits on the board, and the stops for automatic passing |
 | `src/setup/` | How a match is dealt: the learn-to-play decks, submitted decks, and debug scenarios |
-| `src/records/` | Match files on disk (a restart replays them) and the engine test fixture export |
 | `src/cards/` | What a card shows: printed text, default printing code, and image link |
 | `src/debug/` | The debug page's tools: board changes, the internal board and invariants, why not, and golden transcripts |
 | `src/visibility/` | The visibility fuzz oracle. Test code: the server does not import it |
