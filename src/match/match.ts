@@ -1554,6 +1554,7 @@ function seatView(state: GameState, role: Seat, hidden: HiddenCards) {
     badPublicityFund: view.badPublicityFund,
     setAside: view.setAside,
     removedFromGame: removedFromGameCards(state),
+    brokenOnPurposeOpponentHand: [...opponent.hand],
   };
 }
 
