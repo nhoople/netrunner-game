@@ -22,7 +22,7 @@ Every folder in the repo has a row here. `tests/repo/layout.test.ts` fails on a 
 
 | Folder | What it holds |
 | --- | --- |
-| `src/` | The match host. The two entry points sit at the top: `server.ts` (`npm start`) and `check.ts` (`npm run check`) |
+| `src/` | The match host. Its entry point is `server.ts` (`npm start`) |
 | `src/match/` | One match: applying intents, the snapshot each seat, spectator and log viewer receives, where each legal entry sits on the board, and the stops for automatic passing |
 | `src/setup/` | How a match is dealt: the learn-to-play decks, submitted decks, and debug scenarios |
 | `src/records/` | Match files on disk (a restart replays them) and the engine test fixture export |
@@ -75,9 +75,7 @@ Requires Node.js 26+. The setup, test and check commands are in [`AGENTS.md`](AG
 
 `npm start` serves a two-seat test table at http://127.0.0.1:8787. Each match is written under `data/matches` (or `MATCH_DIR`) as the opening deal and the applied-intent log. A restart deals that opening and replays the log, and the same seat tokens still open it. The opening seed also seeds every later shuffle and random pick, and a card's id does not name the card. A match file written before that (record version 1) cannot be replayed and is left out. Create a match and open the Corp and Runner links. The spectator link watches the same match with both hands hidden, reads table chat, and speaks in a separate room. The log link shows the shared record and restores a position. The debug link shows both seat snapshots and the internal board, including facedown cards, and steps an engine golden transcript. A card a seat can see shows its Effect IR. Each snapshot reports how long `queryLegality` and the last `applyIntent` took. A match with no deck body uses the System Gateway learn-to-play starters. `{ "preset": "expanded" }` uses those starters plus the booster cards after the STOP HERE divider. A JSON body with `corp` and `runner` decks (`identityId` and `cards`) is checked with `deckbuildingReport` before the match is created (CR 1.4, CR 3.1.2). Format bans are not checked. Table chat is on the page.
 
-`npm run check` prints the engine pin, Comprehensive Rules version, rule `1.2.1`, the supported card count, and a description of a fresh game state.
-
-CI on pull requests and `master` fetches the pinned engine, cards, and rules, then runs the Prettier format check, lint, typecheck, the product client and browser test typechecks, the product client build, `npm test`, `npm run check`, and the browser smoke tests. The browser tests start the server themselves (`tests/browser/fixture.ts`) on a free port with an empty `MATCH_DIR`, and fail on a page error or a missing board part. They do not compare pictures. CI uploads the screenshots as the `browser-screenshots` artifact.
+CI on pull requests and `master` fetches the pinned engine, cards, and rules, then runs the Prettier format check, lint, typecheck, the product client and browser test typechecks, the product client build, `npm test`, and the browser smoke tests. The browser tests start the server themselves (`tests/browser/fixture.ts`) on a free port with an empty `MATCH_DIR`, and fail on a page error or a missing board part. They do not compare pictures. CI uploads the screenshots as the `browser-screenshots` artifact.
 
 ## Table against the engine checkout
 
@@ -90,6 +88,6 @@ npm run build --prefix ../netrunner-engine
 npm start
 ```
 
-Rebuild the engine after further edits, then refresh http://127.0.0.1:8787. `npm run fetch-engine` puts the pinned tag back. Run that before `npm test` or `npm run check`.
+Rebuild the engine after further edits, then refresh http://127.0.0.1:8787. `npm run fetch-engine` puts the pinned tag back. Run that before `npm test`.
 
 The product client is Vite and SolidJS in `client/`, beside this verification table. `npm run build:client` writes it to `public/play`, and the server serves that at `/play/`. It uses the same match protocol: a seat token, a snapshot, and intents. The board is a CSS perspective plane: Corp servers along the far edge, ice in columns toward the Runner. A seat still sees only what that snapshot includes (CR 10.2.2a). The verification table stays at `/`. Each legal entry carries a `group`, an `anchor`, an optional `target`, and one `default`; [`docs/legal-intents.md`](docs/legal-intents.md) lists every intent type and what it points at.
