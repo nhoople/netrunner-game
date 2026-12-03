@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.13",
+  "tag": "v1.148.14",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for paired cut A2 (engine #1114, #1115): pins cards v1.148.5 (cards #327, #328). 265 area 1–4 conditional and play abilities carry labels in printed wording; Brahman's encounter-end ability comes from the card data (CR 9.3.7c) and its flag reader is deleted."
+  "notes": "Maintenance release for TL-log-off (engine #1136): every text-log write goes through log(), which config.log false turns off; the host plays with the log off. Cards leave empty CardDef fields off. Proven to change no playout result; playouts about 3× faster."
 }

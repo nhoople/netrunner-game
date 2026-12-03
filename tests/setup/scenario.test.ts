@@ -205,15 +205,20 @@ test("a run approaches the first listed ice first (CR 6.4.1)", async () => {
   assert.ok(runHq);
   await match.submit(match.tokens.debug, "run-hq", runHq.intent, "runner");
   // The Corp has facedown cards, so the initiation window waits for it (CR 6.9.1e).
-  for (let i = 0; i < 4 && !rawState(match).log.some((line) => line.startsWith("Approach ice ")); i += 1) {
+  // The host plays with the engine's text log off, so this reads the run.
+  const atIce = () => ["approach_ice", "encounter"].includes(rawState(match).run?.phase ?? "");
+  for (let i = 0; i < 4 && !atIce(); i += 1) {
     const legal = match.snapshotForRole("debug").debug!;
     const seat = legal.corp.legal.some((entry) => entry.intent.type === "pass_window") ? "corp" : "runner";
     const pass = legal[seat].legal.find((entry) => entry.intent.type === "pass_window");
     assert.ok(pass);
     await match.submit(match.tokens.debug, `pass-${i}`, pass.intent, seat);
   }
-  const approached = rawState(match).log.find((line) => line.startsWith("Approach ice "));
-  assert.match(approached ?? "", /^Approach ice Tithe at position 0/);
+  assert.ok(atIce(), `run phase ${rawState(match).run?.phase}`);
+  const run = rawState(match).run!;
+  assert.equal(run.position, 0);
+  const iceId = rawState(match).servers[run.attackedServerId]!.ice[run.position];
+  assert.equal(rawState(match).cards[iceId!]?.title, "Tithe");
   forgetMatch(match.id);
 });
 
