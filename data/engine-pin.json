@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.14",
+  "tag": "v1.148.15",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for TL-log-off (engine #1136): every text-log write goes through log(), which config.log false turns off; the host plays with the log off. Cards leave empty CardDef fields off. Proven to change no playout result; playouts about 3× faster."
+  "notes": "Maintenance release for TL-events (engine #1137): each step returns its events beside the new state, never inside it; the host reads none of them, and no seat, spectator, log or record carries them. Proven to change no playout result."
 }
