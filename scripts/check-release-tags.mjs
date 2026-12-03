@@ -64,8 +64,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     for (const { tag, commit } of off) console.error(`  ${tag} -> ${commit.slice(0, 12)}`);
     console.error(
       "\nTag a release only on the squash commit that merged its pull request, " +
-        "after the REST API shows it merged. Delete and re-create a wrong tag " +
-        "before anything pins it (docs/git-hygiene.md in the meta repo).",
+        "after the REST API shows it merged. Release tags are protected: the " +
+        "release-tags ruleset blocks deleting or moving one, so a wrong tag stays. " +
+        "Ask Nathaniel. If master has the same tree under another commit, list the " +
+        "tag as known here and in the meta repo's .claude/skills/sync/off-branch-tags.txt " +
+        "with that commit; otherwise tag the merge commit as the next patch version " +
+        "(docs/git-hygiene.md in the meta repo).",
     );
     process.exit(1);
   }
