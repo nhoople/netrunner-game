@@ -12,6 +12,7 @@ const SEED = 42;
 const seededSetup = () => learnToPlaySetup(SEED);
 import { cardImageUrl } from "../../src/cards/card-images.js";
 import { actionSource, createMatch, describeIntent, getMatch, settleEmptyWindows } from "../../src/match/match.js";
+import { exportMatch } from "../../src/records/export.js";
 import { engineSnapshot, engineState, inEngineIds } from "./engine-ids.js";
 
 function secretCardIds(match: ReturnType<typeof createMatch>, side: "corp" | "runner"): string[] {
@@ -55,6 +56,50 @@ test("the host plays with the engine's text log off: no line is added as the mat
     await match.submit(match.tokens[seat], `step-${i}`, intent);
   }
   assert.deepEqual(state().log, start);
+});
+
+test("a step's events stay in the host: no seat, spectator, log page, debug view, game log or record carries them", async () => {
+  const match = createMatch({ setup: seededSetup });
+  // What each reader is sent, after every step.
+  const sent: Array<[string, string]> = [];
+  const readAll = () => {
+    const readers: Record<string, unknown> = {
+      corp: match.snapshotForRole("corp"),
+      runner: match.snapshotForRole("runner"),
+      spectator: match.snapshotForRole("spectator"),
+      log: match.snapshotForRole("log"),
+      debug: match.snapshotForRole("debug"),
+      gameLog: match.gameLog(),
+      record: exportMatch(match),
+    };
+    for (const [reader, value] of Object.entries(readers)) sent.push([reader, JSON.stringify(value)]);
+  };
+  for (let i = 0; i < 12; i++) {
+    const seat = engineSnapshot(match, "corp").legal.length > 0 ? "corp" : "runner";
+    const intent = engineSnapshot(match, seat).legal[0]?.intent;
+    assert.ok(intent);
+    await match.submit(match.tokens[seat], `step-${i}`, intent);
+    readAll();
+  }
+  // The engine returned events for those steps: replay them as the match did.
+  const { opening, steps } = match.trace();
+  let state: GameState = opening;
+  const kinds = new Set<string>();
+  for (const step of steps) {
+    const applied = applyIntent(state, step.action);
+    assert.ok(applied.ok);
+    for (const event of applied.events) kinds.add(event.kind);
+    state = applied.state;
+    autoWalk(state);
+  }
+  assert.ok(kinds.has("move_card"));
+  // Events name cards by engine id, so none may reach a reader (CR 1.21, 10.2.2a).
+  for (const [reader, json] of sent) {
+    assert.equal(json.includes('"events"'), false, `${reader} carries an events field`);
+    for (const kind of kinds) {
+      assert.equal(json.includes(`"kind":"${kind}"`), false, `${reader} carries a ${kind} event`);
+    }
+  }
 });
 
 test("a spectator token is read-only and hides both hands", async () => {
