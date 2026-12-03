@@ -12,7 +12,7 @@ const SEED = 42;
 const seededSetup = () => learnToPlaySetup(SEED);
 import { cardImageUrl } from "../../src/cards/card-images.js";
 import { actionSource, createMatch, describeIntent, getMatch, settleEmptyWindows } from "../../src/match/match.js";
-import { engineSnapshot, inEngineIds } from "./engine-ids.js";
+import { engineSnapshot, engineState, inEngineIds } from "./engine-ids.js";
 
 function secretCardIds(match: ReturnType<typeof createMatch>, side: "corp" | "runner"): string[] {
   const hidden = match.hiddenIds(side);
@@ -41,6 +41,20 @@ test("a seat snapshot hides the other seat's hand and deck", () => {
   const corpHand = match.hiddenIds("corp").hand;
   assert.ok(corpHand.length > 0);
   assert.equal(corpJson.includes(corpHand[0]!), true);
+});
+
+test("the host plays with the engine's text log off: no line is added as the match goes on", async () => {
+  const match = createMatch({ setup: seededSetup });
+  const state = () => engineState(match);
+  assert.equal(state().config.log, false);
+  const start = [...state().log];
+  for (let i = 0; i < 6; i++) {
+    const seat = engineSnapshot(match, "corp").legal.length > 0 ? "corp" : "runner";
+    const intent = engineSnapshot(match, seat).legal[0]?.intent;
+    assert.ok(intent);
+    await match.submit(match.tokens[seat], `step-${i}`, intent);
+  }
+  assert.deepEqual(state().log, start);
 });
 
 test("a spectator token is read-only and hides both hands", async () => {

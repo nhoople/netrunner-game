@@ -338,6 +338,9 @@ export class Match {
       setup,
       agendaPointsToWin: 6,
       stopAfterFirstCycle: false,
+      // The engine's text log: no seat, record or page reads it, and it grows
+      // with every copy of the state (engine TL-log-off).
+      log: false,
     });
     // The secret the seats' card refs are keyed with, apart from the seed, so
     // no seat can tell refs apart (engine `seatRefs`; CR 10.2.2a). A durable

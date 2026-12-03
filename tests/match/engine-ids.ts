@@ -14,7 +14,7 @@ import type { Match, SeatSnapshot } from "../../src/match/match.js";
 export type SeatRole = "corp" | "runner" | "spectator" | "log";
 
 /** The engine state behind a match. Test-only reach into a private field. */
-function engineState(match: Match): GameState {
+export function engineState(match: Match): GameState {
   return (match as unknown as { state: GameState }).state;
 }
 
