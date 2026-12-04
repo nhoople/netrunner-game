@@ -174,4 +174,24 @@ describe("product board", () => {
     assert.equal(model.groups[0]?.group, "choice");
     assert.equal(model.primary, null);
   });
+
+  it("names the run's phase as the rules do, the breach as a step of the Success Phase, and an encounter during it as an encounter (CR 6.9, 6.9.5b, 6.5.9a)", () => {
+    const label = (run: { phase: string; breaching?: boolean }) =>
+      boardModel({
+        viewer: "runner",
+        view: {
+          self: {},
+          opponent: {},
+          servers: [{ id: "hq", ice: [], root: [] }],
+          run: { attackedServerId: "hq", ...run },
+        },
+      }).runLabel;
+    assert.equal(label({ phase: "approach_ice" }), "Run on HQ · Approach Ice Phase");
+    assert.equal(label({ phase: "encounter_ice" }), "Run on HQ · Encounter Ice Phase");
+    assert.equal(label({ phase: "movement" }), "Run on HQ · Movement Phase");
+    assert.equal(label({ phase: "success" }), "Run on HQ · Success Phase");
+    assert.equal(label({ phase: "success", breaching: true }), "Run on HQ · Breach");
+    assert.equal(label({ phase: "encounter_ice", breaching: true }), "Run on HQ · Encounter Ice Phase");
+    assert.equal(label({ phase: "run_ends" }), "Run on HQ · Run Ends Phase");
+  });
 });

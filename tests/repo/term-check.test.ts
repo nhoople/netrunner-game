@@ -47,8 +47,12 @@ function walk(dir: string, out: string[] = []): string[] {
 
 test("the term check bans the made-up zones and run phases from the engine's map", () => {
   const literals = new Set(banned.literals.map((b) => b.alias));
-  for (const name of ["corp:hand", "runner:hand", "corp:scored", "hq:ice", "approach", "encounter_ice"]) {
+  for (const name of ["corp:hand", "runner:hand", "corp:scored", "hq:ice", "approach", "approach-server"]) {
     assert.ok(literals.has(name), name);
+  }
+  // The engine's run phases are named as in the rules since engine v1.148.16 (CR 6.9).
+  for (const name of ["approach_ice", "encounter_ice", "run_ends"]) {
+    assert.ok(!literals.has(name), name);
   }
 });
 

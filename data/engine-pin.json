@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.15",
+  "tag": "v1.148.16",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for TL-events (engine #1137): each step returns its events beside the new state, never inside it; the host reads none of them, and no seat, spectator, log or record carries them. Proven to change no playout result."
+  "notes": "Maintenance release for CR audit area 14, run flow (engine #1139-#1144): one run procedure with one hook table, the six run phases by their CR names (encounter_ice, run_ends; the breach is a step of the Success Phase, run.breaching), the run, jack-out and bypass kinds merged, and the additional costs to jack out."
 }
