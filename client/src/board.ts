@@ -175,7 +175,7 @@ interface View {
   corp?: Pile;
   runner?: Pile;
   servers?: ServerWire[];
-  run?: { attackedServerId?: string; phase?: string; accessingCardId?: string };
+  run?: { attackedServerId?: string; phase?: string; breaching?: boolean; accessingCardId?: string };
   removedFromGame?: WireCard[];
   setAside?: WireCard[];
   badPublicity?: number;
@@ -253,6 +253,27 @@ function centralFace(server: ServerWire, pile: Pile, you: boolean, glossary: Glo
   return slotFace(pile.discardPileTop, glossary, "Archives");
 }
 
+/** The run's six phases by their names in the rules (CR 6.9). */
+const RUN_PHASE_NAMES: Record<string, string> = {
+  initiation: "Initiation Phase",
+  approach_ice: "Approach Ice Phase",
+  encounter_ice: "Encounter Ice Phase",
+  movement: "Movement Phase",
+  success: "Success Phase",
+  run_ends: "Run Ends Phase",
+};
+
+/**
+ * Where the run is: its phase, or the breach, which is a step of the
+ * Success Phase (CR 6.9.5b). An encounter during the breach (Ganked!) is
+ * in the Encounter Ice Phase until it ends (CR 6.5.9a).
+ */
+function runPhaseName(run: { phase?: string; breaching?: boolean } | undefined): string {
+  if (!run?.phase) return "";
+  if (run.breaching && run.phase === "success") return "Breach";
+  return RUN_PHASE_NAMES[run.phase] ?? run.phase;
+}
+
 export function boardModel(snapshot: SeatWire): BoardModel {
   const viewer = snapshot.viewer ?? "";
   const view = snapshot.view ?? {};
@@ -314,7 +335,7 @@ export function boardModel(snapshot: SeatWire): BoardModel {
     corp: emptyPile(glossary, corpPile, "corp", viewer === "corp"),
     runner: emptyPile(glossary, runnerPile, "runner", viewer === "runner"),
     servers,
-    runLabel: attacked ? `Run on ${serverName(attacked)}${view.run?.phase ? ` · ${view.run.phase}` : ""}` : null,
+    runLabel: attacked ? [`Run on ${serverName(attacked)}`, runPhaseName(view.run)].filter(Boolean).join(" · ") : null,
     access,
     removed: (view.removedFromGame ?? []).map((card) => slotFace(card, glossary, "Card")),
     setAside: (view.setAside ?? []).map((card) => slotFace(card, glossary, "Set aside")),
