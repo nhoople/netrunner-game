@@ -1515,6 +1515,62 @@ test("a hidden asset and a hidden upgrade installed over an asset look the same 
   assert.deepEqual(asset, upgrade);
 });
 
+test("Oaktown Renovation installed over a facedown asset or a facedown upgrade looks the same to the Runner and a spectator, step by step (CR 8.5.6a, 10.2.2a)", async () => {
+  /** The Corp installs Oaktown Renovation, which installs only faceup, into remote 1, which holds facedown `rootDef`, and trashes it. */
+  const play = async (rootDef: string) => {
+    const state = atCorpTakeAction();
+    state.cards["old-card"] = instantiateCard(rootDef, "old-card", "server:remote-1:root");
+    state.servers["remote-1"] = { id: "remote-1", kind: "remote", ice: [], root: ["old-card"] };
+    state.nextRemoteNumber = 2;
+    state.corp.installed.push("old-card");
+    state.cards["new-card"] = instantiateCard("oaktown-renovation", "new-card", "corp:hq");
+    state.corp.hand.push("new-card");
+    state.corp.credits = 5;
+    const match = createMatch({ setup: () => state });
+    const offers = engineSnapshot(match, "corp").legal.filter(
+      (item) =>
+        item.intent.type === "basic_install" &&
+        item.intent.cardId === "new-card" &&
+        item.intent.destination.kind === "remote_root" &&
+        item.intent.destination.serverId === "remote-1",
+    );
+    // One offer for that root, whatever the facedown card is.
+    assert.equal(offers.length, 1, offers.map((item) => item.label).join(" | "));
+    await match.submit(match.tokens.corp, "install", offers[0]!.intent);
+    const seen: unknown[] = [];
+    const othersSee = () => {
+      for (const role of ["runner", "spectator"] as const) {
+        const snapshot = engineSnapshot(match, role);
+        const view = snapshot.view as { pendingChoice?: unknown };
+        seen.push({
+          role,
+          choice: view.pendingChoice ?? null,
+          log: snapshot.log.filter((entry) => entry.seat === "corp").map((entry) => entry.summary),
+        });
+      }
+    };
+    othersSee();
+    const corpOptions = engineSnapshot(match, "corp")
+      .legal.filter((item) => item.intent.type === "choose_option")
+      .map((item) => (item.intent as { optionId: string }).optionId);
+    const pick = engineSnapshot(match, "corp").legal.find(
+      (item) => item.intent.type === "choose_option" && item.intent.optionId === "cost-card:old-card",
+    );
+    assert.ok(pick);
+    await match.submit(match.tokens.corp, "trash-old", pick.intent);
+    othersSee();
+    assert.equal(cardOn(match, "old-card").zone, "corp:archives");
+    assert.equal(cardOn(match, "new-card").zone, "server:remote-1:root");
+    return { seen, corpOptions };
+  };
+  const asset = await play("pad-campaign");
+  const upgrade = await play("manta-grid");
+  assert.deepEqual(asset.seen, upgrade.seen);
+  // The Corp's real options: the asset must go (CR 8.5.6a); the upgrade may stay.
+  assert.ok(!asset.corpOptions.includes("cost-card-done"), asset.corpOptions.join(" | "));
+  assert.ok(upgrade.corpOptions.includes("cost-card-done"), upgrade.corpOptions.join(" | "));
+});
+
 test("describeIntent names the two ways to finish a sabotage (CR 10.12.2)", () => {
   const state = learnToPlaySetup(SEED);
   assert.equal(
