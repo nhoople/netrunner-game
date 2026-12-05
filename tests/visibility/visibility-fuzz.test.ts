@@ -14,6 +14,7 @@ import type { SeatSnapshot } from "../../src/match/match.js";
 import { createMatch } from "../../src/match/match.js";
 import {
   CI_FUZZ,
+  checkShape,
   checkSnapshot,
   hiddenFrom,
   leakKey,
@@ -103,6 +104,30 @@ test("the opening snapshots show no hidden card", () => {
     const snapshot = match.snapshotForRole(viewer);
     assert.deepEqual(checkSnapshot(viewer, state, snapshot, null, none, new Set()).leaks, [], viewer);
   }
+});
+
+test("the shape check finds a snapshot that follows the cards in HQ, for the seats that may not see HQ (CR 10.2.2a, 10.2.3a)", () => {
+  const match = createMatch({ setup: setupFor("learn_to_play", 1) });
+  const state = (match as unknown as { state: GameState }).state;
+  for (const viewer of ["corp", "runner", "spectator"] as const) {
+    assert.equal(checkShape(match, state, viewer), null, `${viewer}: the real snapshot follows no hidden card`);
+  }
+  // Planted: every snapshot carries what HQ holds, though only the Corp may see it.
+  Object.assign(match, {
+    snapshotForRole(this: { state: GameState }, role: "corp" | "runner" | "spectator"): SeatSnapshot {
+      const hq = this.state.corp.hand.map((id) => this.state.cards[id]!.defId);
+      return {
+        ...(Object.getPrototypeOf(match) as typeof match).snapshotForRole.call(this, role),
+        tell: hq,
+      } as SeatSnapshot;
+    },
+  });
+  for (const viewer of ["runner", "spectator"] as const) {
+    const leak = checkShape(match, state, viewer);
+    assert.equal(leak?.kind, "shape", viewer);
+    assert.match(leak?.path ?? "", /^\.tell/, viewer);
+  }
+  assert.equal(checkShape(match, state, "corp"), null, "the Corp may see HQ, so the field tells it nothing new");
 });
 
 test("seeded matches leak nothing the baseline does not list, and the baseline only shrinks", async () => {

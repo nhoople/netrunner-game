@@ -114,6 +114,12 @@ export interface GameLogEntry {
    * (CR 10.2.2a, 10.2.2b). A reveal it made is in `publicSummary` instead.
    */
   seatOnly?: true;
+  /**
+   * The other seat reads this line, but a spectator and the log page do not:
+   * the choice was open only in the seats' views, such as a grip card's
+   * offer the Corp has looked at (CR 1.21.2, 10.2.3a).
+   */
+  notForSpectators?: true;
   /** Citations that made this intent legal. Omitted when the intent was rejected. */
   cites?: RuleCiteWire[];
 }
@@ -185,7 +191,7 @@ interface GlossaryCard {
   unsupported?: string[];
 }
 
-export interface SeatTimings {
+interface SeatTimings {
   queryLegalityMs: number;
   /** Null until this match has applied an intent. */
   applyIntentMs: number | null;
@@ -209,7 +215,12 @@ export interface SeatSnapshot {
   glossary: Record<string, GlossaryCard>;
   /** Printed card from an access the engine already finished. */
   access?: GlossaryCard;
-  timings: SeatTimings;
+  /**
+   * The engine's run times, for the debug token only. How long the engine
+   * took grows with the work over cards a seat may not see, so no seat,
+   * spectator or log page receives them (CR 10.2.2a).
+   */
+  timings?: SeatTimings;
   /** Present when the match started from a debug-built position. */
   scenario?: true;
   /**
@@ -310,6 +321,8 @@ export class Match {
   private readonly appliedIntentIds = new Set<string>();
   private shownAccess: ShownAccess | null = null;
   private lastApplyMs: number | null = null;
+  /** How long the last seat snapshot's `queryLegality` took; the debug token reads it. */
+  private lastQueryMs = 0;
   /** Invariant problem keys before the last applied intent. Null until one applies. */
   private problemsBefore: Set<string> | null = null;
   /** Log entry of the intent `problemsBefore` was taken before. */
@@ -432,6 +445,7 @@ export class Match {
       const offered = describeIntent(this.state, legal.action);
       const hiddenPick = hiddenChoiceLabel(this.state, seat, legal.action);
       const privatePick = privateChoice(this.state, seat, legal.action);
+      const spectatorsNotAsked = choiceHiddenFromSpectator(this.state, legal.action);
       const revealsBefore = lastRevealSeq(this.state);
       const looksBefore = this.state.lookSeq ?? 0;
       const offeredOn = this.state;
@@ -472,6 +486,7 @@ export class Match {
         // A pick the other seat may not know was asked shows only what it
         // revealed, if anything (CR 1.21.3, 10.2.2a).
         ...(privatePick && !shown ? { seatOnly: true as const } : {}),
+        ...(!privatePick && spectatorsNotAsked && !shown ? { notForSpectators: true as const } : {}),
         publicSummary: privatePick
           ? `${seatLabel(seat)}${shown}`
           : `${seatLabel(seat)}: ${hiddenPick ?? describeIntent(this.state, legal.action, "spectator", offeredOn)}${shown}`,
@@ -708,7 +723,7 @@ export class Match {
     const legalityStarted = performance.now();
     const rooms: ChatRoom[] = role === "spectator" ? ["table", "spectator"] : ["table"];
     const legality = queryLegality(this.state);
-    const timings = this.timings(legalityStarted);
+    this.lastQueryMs = Math.round(performance.now() - legalityStarted);
     const view = role === "spectator" ? spectatorView(this.state, hidden) : seatView(this.state, role, hidden);
     // A legal intent may name a card this seat may not see but may pick,
     // such as one in its own R&D: it is named by its ref before the rest of
@@ -728,7 +743,6 @@ export class Match {
       chat: rooms.flatMap((room) => this.chat.history(this.id, room)).sort((a, b) => a.seq - b.seq),
       result: this.result(),
       timing: timingWire(legality),
-      timings,
       glossary: glossary(this.state, hidden),
       ...(this.scenario ? { scenario: true as const } : {}),
       ...(this.shownAccess && mayLookAtAccess(this.shownAccess, role) ? { access: this.shownAccess.card } : {}),
@@ -739,25 +753,21 @@ export class Match {
     return seatPayload(this.state, role === "spectator" ? "spectator" : role, body, hidden) as SeatSnapshot;
   }
 
-  /** The log page sees the shared record and the open timing step, not either hand. */
-  private timings(started: number): SeatTimings {
-    return {
-      queryLegalityMs: Math.round(performance.now() - started),
-      applyIntentMs: this.lastApplyMs,
-    };
-  }
-
   /** Corp's view, Runner's view, and the internal board. Not a seat. */
   private debugSnapshot(): SeatSnapshot {
+    // Only the debug token reads the engine's run times (`SeatSnapshot.timings`).
     const corp = this.snapshot("corp");
+    const corpTimings: SeatTimings = { queryLegalityMs: this.lastQueryMs, applyIntentMs: this.lastApplyMs };
     const runner = this.snapshot("runner");
+    const runnerTimings: SeatTimings = { queryLegalityMs: this.lastQueryMs, applyIntentMs: this.lastApplyMs };
     return {
       ...corp,
       viewer: "debug",
       legal: [],
+      timings: corpTimings,
       debug: {
-        corp,
-        runner,
+        corp: { ...corp, timings: corpTimings },
+        runner: { ...runner, timings: runnerTimings },
         board: internalBoard(this.state),
         invariants: {
           problems: invariantReport(this.state, this.problemsBefore),
@@ -772,8 +782,8 @@ export class Match {
     };
   }
 
+  /** The log page sees the shared record and the open timing step, not either hand. */
   private logSnapshot(): SeatSnapshot {
-    const legalityStarted = performance.now();
     const legality = queryLegality(this.state);
     // It names no card today; it goes through the same filter as a
     // spectator's, so it never can (CR 10.2.3a).
@@ -791,7 +801,6 @@ export class Match {
       chat: [],
       result: this.result(),
       timing: timingWire(legality),
-      timings: this.timings(legalityStarted),
       glossary: {},
       ...(this.scenario ? { scenario: true as const } : {}),
     } as SeatSnapshot);
@@ -869,6 +878,17 @@ function privateChoice(state: GameState, seat: Seat, intent: Intent): boolean {
   if (intent.type !== "choose_option" || !state.pendingChoice) return false;
   const other: Seat = seat === "corp" ? "runner" : "corp";
   return getPublicView(state, other).pendingChoice === null;
+}
+
+/**
+ * True when a spectator may not learn that the choice `intent` answers was
+ * asked, though the other seat may: a spectator sees open information only,
+ * never what a player looked at (CR 1.21.2, 10.2.3a). The engine's
+ * spectator view decides, as for the seats.
+ */
+function choiceHiddenFromSpectator(state: GameState, intent: Intent): boolean {
+  if (intent.type !== "choose_option" || !state.pendingChoice) return false;
+  return getPublicView(state, "spectator").pendingChoice === null;
 }
 
 /** Sequence of the engine's latest reveal record (CR 1.21.3). */
@@ -1114,7 +1134,10 @@ function seatLabel(seat: ViewerRole | "host"): string {
  */
 function readableEntries(log: readonly GameLogEntry[], role: ViewerRole): GameLogEntry[] {
   return log.filter(
-    (entry) => !(entry.ok && entry.intent?.type === "pass_window") && !(entry.seatOnly && role !== entry.seat),
+    (entry) =>
+      !(entry.ok && entry.intent?.type === "pass_window") &&
+      !(entry.seatOnly && role !== entry.seat) &&
+      !(entry.notForSpectators && (role === "spectator" || role === "log")),
   );
 }
 
@@ -1758,7 +1781,7 @@ export function describeIntent(
     case "basic_install": {
       const card = state.cards[intent.cardId];
       const label = `Install ${name} ${installWhere(intent.destination)}`.trim();
-      return priced(`${label}${installTrashNote(offeredOn, intent)}`, 1, card?.installCost ?? 0);
+      return priced(`${label}${installTrashNote(offeredOn, intent, viewer)}`, 1, card?.installCost ?? 0);
     }
     case "basic_run":
       return priced(`Run ${serverName(intent.serverId)}`, 1, 0);
@@ -1882,15 +1905,25 @@ export function describeIntent(
  * What a Corp install trashes on the way in. An asset or agenda replaces the
  * one already in the root (CR 8.5.6a); the trash-first form lets the Corp
  * pick other cards there, and trashed ice lowers the install cost (CR 8.5.6b).
+ * Read with `viewer`'s eyes on the board the install was offered on: the
+ * note follows the types of the card and of the root's cards, so it is left
+ * out where `viewer` may not see either (CR 10.2.2a).
  */
-function installTrashNote(state: GameState, intent: Extract<Intent, { type: "basic_install" }>): string {
+function installTrashNote(
+  state: GameState,
+  intent: Extract<Intent, { type: "basic_install" }>,
+  viewer?: ViewerRole,
+): string {
   if (intent.trashFirst) return ", trashing cards there first";
   const destination = intent.destination;
   if (destination.kind !== "remote_root") return "";
+  const hidden = viewer ? hiddenFor(state, viewer) : undefined;
+  if (hidden?.face.has(intent.cardId)) return "";
   const type = state.cards[intent.cardId]?.type;
   if (type !== "asset" && type !== "agenda") return "";
   const root = state.servers[destination.serverId]?.root ?? [];
   const replaced = root.some((id) => {
+    if (hidden?.face.has(id)) return false;
     const there = state.cards[id]?.type;
     return there === "asset" || there === "agenda";
   });

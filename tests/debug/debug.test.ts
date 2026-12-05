@@ -76,9 +76,10 @@ test("the debug view shows both seats and a facedown deck card the seat cannot s
   assert.ok(hidden?.title);
   const corp = match.snapshotForToken(match.tokens.corp);
   assert.equal(JSON.stringify(corp).includes(hidden!.title!), false);
-  assert.equal(typeof corp.timings.queryLegalityMs, "number");
-  assert.equal(corp.timings.applyIntentMs, null);
   assert.equal(corp.debug, undefined);
+  assert.equal(typeof debug.timings?.queryLegalityMs, "number");
+  assert.equal(debug.timings?.applyIntentMs, null);
+  assert.equal(typeof debug.debug?.runner.timings?.queryLegalityMs, "number");
 });
 
 test("a golden transcript steps forward and back through its intents", () => {
@@ -219,5 +220,27 @@ test("the invariant panel flags a faceup Corp card left in HQ (engine v1.147.255
   assert.equal(faceup.cards[0]?.title, "Hedge Fund");
   // The Runner's seat still does not see the card (CR 10.2.2a).
   assert.equal(JSON.stringify(match.snapshotForToken(match.tokens.runner)).includes("Hedge Fund"), false);
+  forgetMatch(match.id);
+});
+
+test("only the debug token reads the engine's run times: no seat, spectator or log page snapshot or reply carries them (CR 10.2.2a)", async () => {
+  const match = createMatch({ setup: () => learnToPlaySetup(3) });
+  const views = () => ({
+    corp: match.snapshotForToken(match.tokens.corp),
+    runner: match.snapshotForToken(match.tokens.runner),
+    spectator: match.snapshotForToken(match.tokens.spectator),
+    log: match.snapshotForToken(match.tokens.log),
+  });
+  const keep = match
+    .snapshotForToken(match.tokens.corp)
+    .legal.find((entry) => entry.intent.type === "keep_starting_hand");
+  assert.ok(keep);
+  const reply = await match.submit(match.tokens.corp, "keep", keep.intent);
+  for (const [role, snapshot] of [...Object.entries(views()), ["corp reply", reply] as const]) {
+    assert.equal("timings" in snapshot, false, `${role} carries timings`);
+    assert.doesNotMatch(JSON.stringify(snapshot), /applyIntentMs|queryLegalityMs/, role);
+  }
+  const debug = match.snapshotForToken(match.tokens.debug);
+  assert.equal(typeof debug.timings?.applyIntentMs, "number");
   forgetMatch(match.id);
 });
