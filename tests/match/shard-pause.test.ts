@@ -6,6 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { GameState } from "netrunner-engine";
 import { createMatch } from "../../src/match/match.js";
 import { setupForOpening } from "../../src/setup/decks.js";
 import { checkScenario } from "../../src/setup/scenario.js";
@@ -101,3 +102,73 @@ for (const [shard, server] of [
     assert.deepEqual(withShard.spectator, without.spectator);
   });
 }
+
+/**
+ * Play to Eden Shard's offer after a successful R&D run, and return the
+ * match with the offer open.
+ */
+async function atShardOffer() {
+  const checked = checkScenario({
+    turn: "runner",
+    start: "action",
+    turnNumber: 2,
+    corp: {
+      identity: "the-syndicate-profit-over-principle",
+      credits: 5,
+      hand: ["hedge-fund"],
+      deck: ["hedge-fund", "hedge-fund", "hedge-fund"],
+    },
+    runner: {
+      identity: "the-catalyst-convention-breaker",
+      credits: 5,
+      clicks: 4,
+      hand: ["eden-shard", "sure-gamble"],
+      deck: ["sure-gamble", "sure-gamble"],
+    },
+  });
+  if (!checked.ok) throw new Error(checked.error);
+  const match = createMatch({
+    setup: setupForOpening({ seed: 7, scenario: checked.scenario } as never),
+    scenario: true,
+  });
+  const state = () => (match as unknown as { state: GameState }).state;
+  let ran = false;
+  for (let i = 0; i < 40 && !state().pendingChoice; i++) {
+    const runner = (match.snapshotForRole("runner") as Seen).legal ?? [];
+    const corp = (match.snapshotForRole("corp") as Seen).legal ?? [];
+    const seat = runner.length ? "runner" : "corp";
+    const pick: Legal | undefined =
+      seat === "runner"
+        ? (!ran && runner.find((l) => l.label.startsWith("Run R&D "))) ||
+          runner.find((l) => /Breach|Pass|Continue|Done/i.test(l.label))
+        : corp.find((l) => /Pass|Continue|Done/i.test(l.label));
+    assert.ok(pick, `no step to take for the ${seat}`);
+    if (pick.label.startsWith("Run R&D ")) ran = true;
+    await match.submit(match.tokens[seat], `step-${i}`, pick.intent as never);
+  }
+  const choice = state().pendingChoice;
+  assert.equal(state().cards[choice?.sourceId ?? ""]?.title, "Eden Shard");
+  return { match, state };
+}
+
+test("a spectator does not read the Runner's answer to a grip Shard's offer even when the Corp has looked at the Shard, so the log does not tell the spectator the Shard is there (CR 1.21.2, 10.2.2a, 10.2.3a)", async () => {
+  const { match, state } = await atShardOffer();
+  const shardId = state().pendingChoice!.sourceId;
+  // No card at the engine pin lets the Corp look at the grip without
+  // revealing it; this stands in for one (CR 1.21.2).
+  state().cards[shardId]!.lookedBy = "corp";
+  const logOf = (role: "corp" | "spectator" | "log") =>
+    ((match.snapshotForRole(role) as Seen).log ?? []).map((line) => line.summary);
+  // The Corp sees the offer; a spectator does not.
+  assert.notEqual((match.snapshotForRole("corp") as Seen).view?.pendingChoice ?? null, null);
+  assert.equal((match.snapshotForRole("spectator") as Seen).view?.pendingChoice ?? null, null);
+  const before = { corp: logOf("corp"), spectator: logOf("spectator"), log: logOf("log") };
+  const breach = ((match.snapshotForRole("runner") as Seen).legal ?? []).find((l) => /Breach R&D/.test(l.label));
+  assert.ok(breach);
+  await match.submit(match.tokens.runner, "shard-answer", breach.intent as never);
+  // The Corp, who saw the offer, reads the answer; the spectator and the log
+  // page read nothing new from it.
+  assert.ok(logOf("corp").length > before.corp.length);
+  assert.deepEqual(logOf("spectator"), before.spectator);
+  assert.deepEqual(logOf("log"), before.log);
+});

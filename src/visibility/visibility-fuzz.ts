@@ -72,6 +72,19 @@
  *   checked again, so the log and other history are judged once, when they
  *   are written.
  * The same title on an open copy is not a leak. Titles match on word boundaries.
+ *
+ * Shape (`shape`, CR 10.2.2a, 10.2.2b): names are not the only tell. What
+ * the snapshot works out while a choice is open (its labels, legal entries,
+ * counts) can follow a hidden card. Once for each choice that opens, each
+ * viewer's snapshot is built a second time from a twin board, where the
+ * cards hidden from that viewer in hands and decks trade definitions within
+ * each side (ids, zones and what the viewer may see stay the same).
+ * Everything the viewer may see is the same on both boards, so the two
+ * snapshots must be the same. A difference is reported at its path, with the class of the cards traded.
+ * The twin keeps the open choice as the engine made it, so this does not
+ * test what the engine decided when the choice opened (how many options,
+ * or whether it opened at all); facedown installed and Archives cards are
+ * not traded, and the log page is not a viewer here.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -80,6 +93,7 @@ import {
   agendaPointBand,
   fromSeatRefs,
   HQ_RANDOM_CANDIDATE,
+  instantiateCard,
   loadCardCatalog,
   seatRefs,
   type GameState,
@@ -208,7 +222,7 @@ function openTitles(state: GameState, hidden: Map<string, Hidden>): Set<string> 
 
 export interface Leak {
   viewer: Viewer;
-  kind: "id" | "title" | "followed" | "engine_id" | "stale_ref";
+  kind: "id" | "title" | "followed" | "engine_id" | "stale_ref" | "shape";
   cls: HiddenClass;
   /** Snapshot path with array indices as `[]`, card-id keys as `{id}`, remotes as `remote-N`. */
   path: string;
@@ -642,6 +656,87 @@ export function setupFor(format: FuzzFormat, seed: number): () => GameState {
   return setupForOpening({ seed, corp, runner });
 }
 
+// ---------------------------------------------------------------- shape
+
+/**
+ * A twin of `state` for `viewer`: each side's cards in hands and decks that
+ * the viewer may not see, ids included, pass their definitions one place
+ * along (CR 10.2.2a). Ids, zones and looks stay, so all the viewer may see
+ * is the same. Null when no side has two different such cards to trade.
+ */
+function twinFor(state: GameState, viewer: Viewer): { twin: GameState; cls: HiddenClass } | null {
+  const hidden = hiddenFrom(state, viewer);
+  const twin = structuredClone(state) as GameState;
+  let traded: HiddenClass | null = null;
+  for (const side of ["corp", "runner"] as const) {
+    const ids = Object.values(state.cards)
+      .filter((card) => card.side === side && hidden.get(card.id)?.idHidden)
+      .map((card) => card.id)
+      .sort();
+    const defs = ids.map((id) => state.cards[id]!.defId);
+    if (new Set(defs).size < 2) continue;
+    ids.forEach((id, i) => {
+      const was = state.cards[id]!;
+      const card = instantiateCard(defs[(i + 1) % defs.length]!, id, was.zone);
+      card.faceup = was.faceup;
+      if (was.lookedBy) card.lookedBy = was.lookedBy;
+      if (was.rezzed !== undefined) card.rezzed = was.rezzed;
+      twin.cards[id] = card;
+    });
+    traded = traded === "hand" || ids.some((id) => hidden.get(id)?.cls === "hand") ? "hand" : "deck";
+  }
+  return traded ? { twin, cls: traded } : null;
+}
+
+/** The first path where two JSON values differ, with array indices as `[]`; null when they are the same. */
+function firstDifference(a: unknown, b: unknown, path = ""): string | null {
+  if (a === b) return null;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return path || "(root)";
+  if (Array.isArray(a) !== Array.isArray(b)) return path || "(root)";
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) return `${path}.length`;
+    for (let i = 0; i < a.length; i++) {
+      const at = firstDifference(a[i], b[i], `${path}[]`);
+      if (at) return at;
+    }
+    return null;
+  }
+  const ra = a as Record<string, unknown>;
+  const rb = b as Record<string, unknown>;
+  const keys = [...new Set([...Object.keys(ra), ...Object.keys(rb)])].sort();
+  for (const key of keys) {
+    if (!(key in ra) || !(key in rb)) return `${path}.${key}`;
+    const at = firstDifference(ra[key], rb[key], `${path}.${key}`);
+    if (at) return at;
+  }
+  return null;
+}
+
+/** `match`'s snapshot for `viewer`, built from `state` instead of the match's own. Changes nothing. */
+function snapshotOn(match: Match, state: GameState, viewer: Viewer): SeatSnapshot {
+  const copy = Object.assign(Object.create(Object.getPrototypeOf(match) as object) as object, match, { state });
+  return (copy as Match).snapshotForRole(viewer);
+}
+
+/**
+ * Whether `viewer`'s snapshot follows a card it may not see: it differs on
+ * the twin board (`twinFor`). The real snapshot is built again here, so both
+ * are read the same way.
+ */
+export function checkShape(
+  match: Match,
+  state: GameState,
+  viewer: Viewer,
+): (Leak & { card: string; value: string }) | null {
+  const twin = twinFor(state, viewer);
+  if (!twin) return null;
+  const real = snapshotOn(match, state, viewer);
+  const other = snapshotOn(match, twin.twin, viewer);
+  const path = firstDifference(real, other);
+  if (!path) return null;
+  return { viewer, kind: "shape", cls: twin.cls, path, card: "(twin)", value: path };
+}
+
 // ---------------------------------------------------------------- playing
 
 export interface PlayResult {
@@ -722,6 +817,8 @@ export class VisibilityWatch {
   /** Intents applied so far: a step of the `followed` check. */
   private applied = 0;
   private readonly follow = new FollowWatch();
+  /** The open choice each seat's shape was last checked on. */
+  private shapeChecked: Record<Viewer, string | null> = { corp: null, runner: null, spectator: null };
 
   constructor(
     readonly match: Match,
@@ -759,7 +856,12 @@ export class VisibilityWatch {
       this.previous[viewer] = result.seen;
       next[viewer] = { hidden: result.hidden, open: result.open };
       const followed = this.follow.check(viewer, state, snaps[viewer], this.applied);
-      for (const leak of [...result.leaks, ...followed]) {
+      // The shape check costs two more snapshots, so it runs once for each
+      // choice that opens, when what a seat is asked can tell it most.
+      const choice = state.pendingChoice ? JSON.stringify(state.pendingChoice) : null;
+      const shape = choice && choice !== this.shapeChecked[viewer] ? checkShape(this.match, state, viewer) : null;
+      this.shapeChecked[viewer] = choice;
+      for (const leak of [...result.leaks, ...followed, ...(shape ? [shape] : [])]) {
         const example = { ...leak, format: this.format, seed: this.seed, step };
         this.all.push(example);
         const key = leakKey(leak);

@@ -233,3 +233,25 @@ test("the other seat's log line for a pick names its own facedown card, which th
   assert.match(describeIntent(after, intent, "corp", offeredOn), /Choose PAD Campaign$/);
   assert.doesNotMatch(describeIntent(after, intent, "spectator", offeredOn), /PAD Campaign/);
 });
+
+test("an install's note that it replaces the card in a root is left out for a reader who cannot see the cards' types (CR 8.5.6a, 10.2.2a)", () => {
+  const state: GameState = learnToPlaySetup(SEED);
+  const there = instantiateCard("pad-campaign", "pad-9", `server:${SERVER}:root` as never);
+  there.rezzed = false;
+  there.faceup = false;
+  state.cards["pad-9"] = there;
+  (state.servers as Record<string, unknown>)[SERVER] = { id: SERVER, kind: "remote", root: ["pad-9"], ice: [] };
+  const incoming = instantiateCard("adonis-campaign", "adonis-9", "corp:hq");
+  state.cards["adonis-9"] = incoming;
+  state.corp.hand.push("adonis-9");
+  const intent: Intent = {
+    type: "basic_install",
+    cardId: "adonis-9",
+    destination: { kind: "remote_root", serverId: SERVER },
+  } as Intent;
+  // The Corp sees both cards are assets, so the one there is replaced.
+  assert.match(describeIntent(state, intent, "corp"), /trashing the card it replaces/);
+  // The Runner and a spectator see neither type, so the line says nothing of it.
+  assert.doesNotMatch(describeIntent(state, intent, "runner"), /trashing/);
+  assert.doesNotMatch(describeIntent(state, intent, "spectator"), /trashing/);
+});
