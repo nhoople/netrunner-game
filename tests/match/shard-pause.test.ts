@@ -16,16 +16,17 @@ interface Legal {
 }
 interface Seen {
   timing?: { label?: string; priority?: string };
-  view?: { run?: { phase?: string } | null };
+  view?: { run?: { phase?: string } | null; pendingChoice?: unknown };
   legal?: Legal[];
+  log?: Array<{ summary?: string }>;
 }
 
 /**
- * Play a successful R&D run with `hand` as the grip, taking the Runner's
+ * Play a successful run on `server` with `hand` as the grip, taking the Runner's
  * breach or pass and the Corp's pass, and record what the Corp and a
  * spectator see at each step.
  */
-async function runRd(hand: string[]) {
+async function runCentral(server: "R&D" | "HQ" | "Archives", hand: string[]) {
   const checked = checkScenario({
     turn: "runner",
     start: "action",
@@ -59,7 +60,9 @@ async function runRd(hand: string[]) {
           step: shown.timing?.label,
           priority: shown.timing?.priority,
           run: shown.view?.run?.phase ?? null,
+          choice: shown.view?.pendingChoice ?? null,
           legal: (shown.legal ?? []).map((l) => l.label),
+          log: (shown.log ?? []).map((line) => line.summary),
         }),
       );
     }
@@ -71,9 +74,9 @@ async function runRd(hand: string[]) {
       seat = "runner";
       if (ran && runner.some((l) => /Gain 1 credit/.test(l.label))) break;
       pick =
-        (!ran && runner.find((l) => /Run R&D/.test(l.label))) ||
+        (!ran && runner.find((l) => l.label.startsWith(`Run ${server} `))) ||
         runner.find((l) => /Breach|Pass|Continue|Access|Done/i.test(l.label));
-      if (pick && /Run R&D/.test(pick.label)) ran = true;
+      if (pick?.label.startsWith(`Run ${server} `)) ran = true;
     } else if (corp.length) {
       seat = "corp";
       pick = corp.find((l) => /Pass|Continue|Done/i.test(l.label));
@@ -81,14 +84,20 @@ async function runRd(hand: string[]) {
     assert.ok(pick, `no step to take for the ${seat}`);
     await match.submit(match.tokens[seat], `step-${i}`, pick.intent as never);
   }
-  assert.ok(ran, "the Runner ran R&D");
+  assert.ok(ran, `the Runner ran ${server}`);
   return seen;
 }
 
-test("a successful R&D run stops the same way for the Corp and a spectator whether the grip holds Eden Shard (CR 10.2.2a, 10.2.2b)", async () => {
-  const without = await runRd(["sure-gamble", "sure-gamble"]);
-  const withShard = await runRd(["eden-shard", "sure-gamble"]);
-  assert.ok(without.corp.some((line) => line.includes('"run":"success"')));
-  assert.deepEqual(withShard.corp, without.corp);
-  assert.deepEqual(withShard.spectator, without.spectator);
-});
+for (const [shard, server] of [
+  ["eden-shard", "R&D"],
+  ["utopia-shard", "HQ"],
+  ["hades-shard", "Archives"],
+] as const) {
+  test(`a successful ${server} run stops the same way for the Corp and a spectator whether the grip holds ${shard} (CR 10.2.2a, 10.2.2b)`, async () => {
+    const without = await runCentral(server, ["sure-gamble", "sure-gamble"]);
+    const withShard = await runCentral(server, [shard, "sure-gamble"]);
+    assert.ok(without.corp.some((line) => line.includes('"run":"success"')));
+    assert.deepEqual(withShard.corp, without.corp);
+    assert.deepEqual(withShard.spectator, without.spectator);
+  });
+}
