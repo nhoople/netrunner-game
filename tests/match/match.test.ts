@@ -14,6 +14,7 @@ import { cardImageUrl } from "../../src/cards/card-images.js";
 import { actionSource, createMatch, describeIntent, getMatch, settleEmptyWindows } from "../../src/match/match.js";
 import { exportMatch } from "../../src/records/export.js";
 import { engineSnapshot, engineState, inEngineIds } from "./engine-ids.js";
+import { answerBreachQuestion } from "./breach-question.js";
 
 function secretCardIds(match: ReturnType<typeof createMatch>, side: "corp" | "runner"): string[] {
   const hidden = match.hiddenIds(side);
@@ -616,6 +617,7 @@ test("the runner can access the top of an unprotected R&D without learning the c
   const onward = moving.legal.find((item) => item.intent.type === "continue_run");
   assert.ok(onward, moving.legal.map((item) => item.label).join(" | "));
   await match.submit(match.tokens.runner, "continue-rd", onward.intent);
+  await answerBreachQuestion(match);
   const breach = engineSnapshot(match, "runner");
   const access = breach.legal.find((item) => item.intent.type === "access_card");
   assert.ok(access);
@@ -1635,6 +1637,7 @@ async function accessTopOfRd(match: ReturnType<typeof createMatch>) {
   };
   await step("run-rd", (intent) => intent.type === "basic_run" && intent.serverId === "rd");
   await step("continue-rd", (intent) => intent.type === "continue_run");
+  await answerBreachQuestion(match);
   return step("access-rd", (intent) => intent.type === "access_card");
 }
 
@@ -1651,6 +1654,7 @@ test("a breach of HQ offers one random card from HQ, names no card in HQ, and sh
   await match.submit(match.tokens.runner, "run-hq", run.item.intent);
   const onward = await step("continue-hq", (intent) => intent.type === "continue_run");
   await match.submit(match.tokens.runner, "continue-hq", onward.item.intent);
+  await answerBreachQuestion(match);
   const hand = boardOf(match).corp.hand.map((card) => card.id);
   assert.ok(hand.length > 1);
   const { runner: breach, item: access } = await step("access-hq", (intent) => intent.type === "access_card");

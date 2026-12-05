@@ -11,6 +11,7 @@ import type { GameState, Intent } from "netrunner-engine";
 import { learnToPlaySetup } from "../../src/setup/decks.js";
 import { createMatch, describeIntent } from "../../src/match/match.js";
 import { engineSnapshot } from "../match/engine-ids.js";
+import { answerBreachQuestion } from "../match/breach-question.js";
 
 const SEED = 42;
 const SERVER = "remote-9";
@@ -92,6 +93,7 @@ async function runToAccess(match: Match, serverId: string): Promise<void> {
   }
   assert.ok(await step(match, isRun));
   for (let i = 0; i < 30; i += 1) {
+    await answerBreachQuestion(match);
     if (engineSnapshot(match, "runner").legal.some((entry) => entry.intent.type === "access_card")) return;
     assert.ok(await step(match, (intent) => ["continue_run", "pass_window"].includes(intent.type)), "stuck");
   }
@@ -125,6 +127,7 @@ test("the Runner still sees an HQ card they accessed while they access the next 
   state.runner.credits = 10;
   assert.ok(await step(match, (intent) => intent.type === "play_event" && intent.cardId === "lw-1"));
   for (let i = 0; i < 30; i += 1) {
+    await answerBreachQuestion(match);
     if (engineSnapshot(match, "runner").legal.some((entry) => entry.intent.type === "access_card")) break;
     assert.ok(await step(match, (intent) => ["continue_run", "pass_window"].includes(intent.type)), "stuck");
   }
