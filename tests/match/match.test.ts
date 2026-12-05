@@ -1397,7 +1397,9 @@ test("a Corp install says what it trashes, and the Runner is not told a facedown
       item.intent.destination.kind === "remote_root",
   );
   assert.ok(replace);
-  assert.match(replace.label, /^Install PAD Campaign in remote 1, trashing the card it replaces/);
+  // A hidden card going to a root that holds a card always asks what to
+  // trash first, so the label does not show its type (CR 8.5.6a, 10.2.2a).
+  assert.match(replace.label, /^Install PAD Campaign in remote 1, trashing cards there first/);
 
   // Trash the unrezzed ice first; the new ice then costs nothing (CR 8.5.6b).
   await match.submit(match.tokens.corp, "install-ice", trashFirst.intent);
@@ -1438,11 +1440,17 @@ test("a Corp install says what it trashes, and the Runner is not told a facedown
     (item) =>
       item.intent.type === "basic_install" &&
       item.intent.cardId === "new-asset" &&
-      item.intent.destination.kind === "remote_root" &&
-      !item.intent.trashFirst,
+      item.intent.destination.kind === "remote_root",
   );
   assert.ok(replaceNow);
   await match.submit(match.tokens.corp, "install-asset", replaceNow.intent);
+  // The Corp picks the asset that must go itself (CR 8.5.6a).
+  corp = engineSnapshot(match, "corp");
+  const pickOld = corp.legal.find(
+    (item) => item.intent.type === "choose_option" && item.intent.optionId === "cost-card:old-asset",
+  );
+  assert.ok(pickOld, corp.legal.map((item) => item.label).join(" | "));
+  await match.submit(match.tokens.corp, "trash-old-asset", pickOld.intent);
   assert.deepEqual(
     boardOf(match)
       .servers.find((server) => server.id === "remote-1")
@@ -1453,9 +1461,58 @@ test("a Corp install says what it trashes, and the Runner is not told a facedown
   assert.equal(cardOn(match, "old-asset").faceup, true);
   runner = engineSnapshot(match, "runner");
   assert.ok(
-    corpLines().some((line) => line.startsWith("Corp: Install a card in remote 1, trashing the card it replaces")),
+    corpLines().some((line) => line.startsWith("Corp: Install a card in remote 1, trashing cards there first")),
     corpLines().join(" | "),
   );
+});
+
+test("a hidden asset and a hidden upgrade installed over an asset look the same to the Runner, step by step (CR 8.5.6a, 10.2.2a)", async () => {
+  /** The Corp installs `defId` from HQ into remote 1, which holds a rezzed PAD Campaign, and trashes it. */
+  const play = async (defId: string) => {
+    const state = atCorpTakeAction();
+    const old = instantiateCard("pad-campaign", "old-asset", "server:remote-1:root");
+    old.rezzed = true;
+    old.faceup = true;
+    state.cards["old-asset"] = old;
+    state.servers["remote-1"] = { id: "remote-1", kind: "remote", ice: [], root: ["old-asset"] };
+    state.nextRemoteNumber = 2;
+    state.corp.installed.push("old-asset");
+    state.cards["new-card"] = instantiateCard(defId, "new-card", "corp:hq");
+    state.corp.hand.push("new-card");
+    state.corp.credits = 5;
+    const match = createMatch({ setup: () => state });
+    const offers = engineSnapshot(match, "corp").legal.filter(
+      (item) =>
+        item.intent.type === "basic_install" &&
+        item.intent.cardId === "new-card" &&
+        item.intent.destination.kind === "remote_root" &&
+        item.intent.destination.serverId === "remote-1",
+    );
+    // One offer for that root, whatever the card is.
+    assert.equal(offers.length, 1, offers.map((item) => item.label).join(" | "));
+    await match.submit(match.tokens.corp, "install", offers[0]!.intent);
+    const seen: unknown[] = [];
+    const runnerSees = () => {
+      const runner = engineSnapshot(match, "runner");
+      const view = runner.view as { pendingChoice?: unknown };
+      seen.push({
+        choice: view.pendingChoice ?? null,
+        log: runner.log.filter((entry) => entry.seat === "corp").map((entry) => entry.summary),
+      });
+    };
+    runnerSees();
+    const pick = engineSnapshot(match, "corp").legal.find(
+      (item) => item.intent.type === "choose_option" && item.intent.optionId === "cost-card:old-asset",
+    );
+    assert.ok(pick);
+    await match.submit(match.tokens.corp, "trash-old", pick.intent);
+    runnerSees();
+    assert.equal(cardOn(match, "old-asset").zone, "corp:archives");
+    return seen;
+  };
+  const asset = await play("launch-campaign");
+  const upgrade = await play("manta-grid");
+  assert.deepEqual(asset, upgrade);
 });
 
 test("describeIntent names the two ways to finish a sabotage (CR 10.12.2)", () => {
