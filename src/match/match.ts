@@ -1616,6 +1616,9 @@ function spectatorView(state: GameState, hidden: HiddenCards): unknown {
     winner: view.winner,
     badPublicity: state.corp.badPublicity ?? 0,
     badPublicityFund: view.badPublicityFund,
+    // The run, its server and phase, is open information (CR 10.2.3a); a card
+    // in it the spectator may not see is taken out by `seatPayload`.
+    run: view.run,
     // Facedown set-aside cards are open as a location only (CR 4.8.6, 4.8.7).
     setAside: view.setAside,
     removedFromGame: removedFromGameCards(state),

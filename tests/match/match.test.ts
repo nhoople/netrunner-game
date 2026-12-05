@@ -1947,6 +1947,11 @@ test("only the Runner reads the cards Keyhole looks at in R&D (CR 1.21.2)", asyn
     assert.ok(onward, runner.legal.map((item) => item.label).join(" | "));
     runner = inEngineIds(match, "runner", await match.submit(match.tokens.runner, `onward-${i}`, onward.intent));
   }
+  // Keyhole's "if successful" and the hidden question about installing a
+  // grip card instead of breaching are pending together: the Runner picks
+  // which resolves first (CR 9.2.8d). Keyhole first.
+  const order = runner.legal.find((item) => item.intent.type === "choose_option" && item.label.endsWith(": Keyhole"));
+  if (order) runner = inEngineIds(match, "runner", await match.submit(match.tokens.runner, "order", order.intent));
   const picks = runner.legal.filter((item) => item.intent.type === "choose_option");
   assert.equal(picks.length, 3, runner.legal.map((item) => item.label).join(" | "));
   for (const card of top)
