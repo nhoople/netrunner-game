@@ -1550,6 +1550,14 @@ test("Oaktown Renovation installed over a facedown asset or a facedown upgrade l
       }
     };
     othersSee();
+    // The Runner is shown the choice (one hidden option), not nothing.
+    const runner = engineSnapshot(match, "runner");
+    assert.ok((runner.view as { pendingChoice?: unknown }).pendingChoice);
+    // Oaktown Renovation installs faceup, so its name is open from step 8.5.16a (CR 10.2.3b).
+    assert.ok(
+      runner.log.some((entry) => entry.seat === "corp" && /Oaktown Renovation/.test(entry.summary)),
+      runner.log.map((entry) => entry.summary).join(" | "),
+    );
     const corpOptions = engineSnapshot(match, "corp")
       .legal.filter((item) => item.intent.type === "choose_option")
       .map((item) => (item.intent as { optionId: string }).optionId);
