@@ -38,6 +38,11 @@ export interface SlotFace {
   hosted?: number;
 }
 
+interface InstallingFace extends SlotFace {
+  side: "corp" | "runner";
+  facedown: boolean;
+}
+
 interface PileView {
   identity: SlotFace;
   credits: number;
@@ -73,6 +78,12 @@ export interface BoardModel {
   servers: ServerColumn[];
   runLabel: string | null;
   access: SlotFace | null;
+  /**
+   * Cards in a play area while they are installed (CR 8.5.16a), Corp's
+   * first. Every seat sees them; a facedown card's face only where the
+   * snapshot gives it (CR 10.2.2a, 10.2.3b).
+   */
+  beingInstalled: InstallingFace[];
   removed: SlotFace[];
   setAside: SlotFace[];
   badPublicity: number;
@@ -161,6 +172,8 @@ interface Pile {
   discardPileTop?: WireCard | null;
   scoreArea?: Array<string | WireCard>;
   installed?: Array<string | WireCard>;
+  /** The engine's play area for that side (getPublicView). */
+  playArea?: WireCard[];
 }
 
 interface ServerWire {
@@ -229,6 +242,24 @@ function emptyPile(glossary: Glossary, pile: Pile, side: "corp" | "runner", own:
       resources: installedOf(pile, glossary, "resource"),
     },
   };
+}
+
+/**
+ * A play area holds a card being installed and an event or operation being
+ * played (CR 8.5.16a, 8.6.7a). Events and operations are played faceup, so a
+ * facedown card there is always an install.
+ */
+function beingInstalledOf(pile: Pile, glossary: Glossary, side: "corp" | "runner"): InstallingFace[] {
+  return (pile.playArea ?? [])
+    .filter((card) => {
+      const type = card.type || (card.id ? glossary[card.id]?.type : undefined);
+      return type !== "event" && type !== "operation";
+    })
+    .map((card) => {
+      const facedown = card.faceup === false;
+      const face = slotFace(card, glossary, "A card (facedown)");
+      return { ...face, side, facedown };
+    });
 }
 
 function installedOf(pile: Pile, glossary: Glossary, type: string): SlotFace[] {
@@ -337,6 +368,10 @@ export function boardModel(snapshot: SeatWire): BoardModel {
     servers,
     runLabel: attacked ? [`Run on ${serverName(attacked)}`, runPhaseName(view.run)].filter(Boolean).join(" · ") : null,
     access,
+    beingInstalled: [
+      ...beingInstalledOf(corpPile, glossary, "corp"),
+      ...beingInstalledOf(runnerPile, glossary, "runner"),
+    ],
     removed: (view.removedFromGame ?? []).map((card) => slotFace(card, glossary, "Card")),
     setAside: (view.setAside ?? []).map((card) => slotFace(card, glossary, "Set aside")),
     badPublicity: view.badPublicity ?? 0,

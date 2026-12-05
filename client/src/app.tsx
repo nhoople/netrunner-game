@@ -219,6 +219,30 @@ function Seat(props: { token: string }) {
                   </For>
                 </div>
               </Show>
+              <Show when={model().beingInstalled.length > 0}>
+                <h3>Being installed</h3>
+                <div class="row">
+                  <For each={model().beingInstalled}>
+                    {(card) => (
+                      <div class="slot" classList={{ sleeve: card.hidden, filled: !card.hidden }}>
+                        <Show when={!card.hidden && card.image}>
+                          <img
+                            alt={card.title}
+                            src={card.image ?? ""}
+                            onError={(event) => event.currentTarget.remove()}
+                          />
+                        </Show>
+                        <div class="name">{card.hidden ? "A card (facedown)" : card.title}</div>
+                        <div class="where">
+                          {[card.side === "corp" ? "Corp" : "Runner", card.facedown && !card.hidden ? "facedown" : ""]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </div>
+                      </div>
+                    )}
+                  </For>
+                </div>
+              </Show>
               <Show when={model().access}>
                 {(card) => (
                   <>
