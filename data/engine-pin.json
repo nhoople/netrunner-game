@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.29",
+  "tag": "v1.148.30",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for CR audit area 7 (rez), slices 7a and 7b, with TL-leftovers-2: engine #1166, #1167, #1168, #1169. The rez procedure is complete and every rez goes through it: \"cannot rez\", rez cost modifiers, additional costs, alternate payments and credits that pay only rez costs, in one cost checkpoint (CR 8.1.2, 8.1.2e, 1.16.2a, 1.16.4c). PublicView.pendingRezCardId is gone. Seat views (CR 10.2.2a): Tyr's Hand's break window opens for any unrezzed root card and no longer names it; rez offers (Executive Boot Camp, HB, Mycoweb, Quarantine System, Surat City Grid, Muertos, Amazon Industrial Zone, Eliza's Toybox) open on open facts with their options hidden; an ability's rez the Corp picked does not ask again with a decline."
+  "notes": "Maintenance release for CR audit area 7 (rez), slice 7c's first PR: engine #1170, #1171. Seat views (CR 10.2.2a): seven rez offers (Zaibatsu Loyalty, False Echo, Forged Activation Orders, Cyber Threat, Awakening Center, Bioroid Efficiency Research, Sensor Net Activation) open on open facts with their options hidden; a rez option's label names a non-credit additional cost, and picking it is the agreement to pay (CR 1.16.4c, 9.12.3e). Tyr's Hand's break window gives both players priority, the Runner first, and closes only after both pass in turn (CR 9.2.9c); PublicView.pendingSubroutineBreak is new (CR 10.2.3a)."
 }

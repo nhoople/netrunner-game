@@ -48,9 +48,12 @@ type OpenStopReason =
   /**
    * The interrupt window before a subroutine on bioroid ice is broken
    * (Tyr's Hand; CR 9.2.9c). From engine v1.148.29 the engine opens it
-   * whenever the server's root holds an unrezzed card, an open fact. The
-   * Corp's rez there depends on the facedown card and its cost, so the
-   * Corp always gets priority in it (CR 10.2.2a).
+   * whenever the server's root holds an unrezzed card, an open fact. From
+   * v1.148.30 both players get priority in it: the Runner, the active
+   * player, first, and the host passes for the Runner, who has no play
+   * there. The Corp's rez there depends on the facedown card and its cost,
+   * so the host waits for the Corp every time it holds priority in the
+   * window, after the Runner's pass and again after a rez (CR 10.2.2a).
    */
   | "break_interrupt";
 

@@ -2403,37 +2403,82 @@ test("an advanced facedown card stops the Corp the same way whether it can be sc
   assert.equal(runs.asset![0]!.hasPlay, false);
 });
 
+/**
+ * The Runner breaks a subroutine on rezzed bioroid ice protecting HQ, whose
+ * root holds one facedown card (`rootDefId`). Returns the state with the
+ * engine's break window just opened, before the host's passing, so the
+ * window is still open to look at.
+ */
+function openBreakWindow(rootDefId: string): GameState {
+  let state = learnToPlaySetup(SEED);
+  const ice = instantiateCard("ichi-1-0", "planted-ice", "server:hq:ice");
+  Object.assign(ice, { rezzed: true, faceup: true });
+  const root = instantiateCard(rootDefId, "planted-root", "server:hq:root");
+  Object.assign(root, { rezzed: false, faceup: false });
+  state.cards[ice.id] = ice;
+  state.cards[root.id] = root;
+  state.servers.hq.ice = [ice.id];
+  state.servers.hq.root = [root.id];
+  state = hostApply(hostApply(state, { type: "keep_starting_hand" }), { type: "keep_starting_hand" });
+  state = playOn(state, atRunnerAction).state;
+  const run = playableNow(state).find((entry) => entry.action.type === "basic_run" && entry.action.serverId === "hq");
+  assert.ok(run);
+  state = hostApply(state, run.action);
+  state = playOn(state, (s) => String(s.timingKey) === "run.encounterPaw").state;
+  const broken = applyIntent(state, { type: "break_bioroid_subroutine", subIndex: 0 });
+  assert.ok(broken.ok, broken.ok ? "" : broken.error);
+  assert.ok(broken.state.pendingSubroutineBreak, `${rootDefId}: the break window is open`);
+  return broken.state;
+}
+
+const breakWindowVariants = { tyrsHand: "tyrs-hand", breakerBayGrid: "breaker-bay-grid" };
+
 test("the bioroid break window stops the Corp the same way whether the facedown root card is Tyr's Hand (CR 9.2.9c, 10.2.2a)", () => {
-  // The Runner breaks a subroutine on rezzed bioroid ice protecting HQ,
-  // whose root holds one facedown card. Only Tyr's Hand gives the Corp a
-  // play there, but whether the host waits for the Corp must not show it.
-  const variants = { tyrsHand: "tyrs-hand", breakerBayGrid: "breaker-bay-grid" };
-  const stops = Object.entries(variants).map(([name, defId]) => {
-    let state = learnToPlaySetup(SEED);
-    const ice = instantiateCard("ichi-1-0", "planted-ice", "server:hq:ice");
-    Object.assign(ice, { rezzed: true, faceup: true });
-    const root = instantiateCard(defId, "planted-root", "server:hq:root");
-    Object.assign(root, { rezzed: false, faceup: false });
-    state.cards[ice.id] = ice;
-    state.cards[root.id] = root;
-    state.servers.hq.ice = [ice.id];
-    state.servers.hq.root = [root.id];
-    state = hostApply(hostApply(state, { type: "keep_starting_hand" }), { type: "keep_starting_hand" });
-    state = playOn(state, atRunnerAction).state;
-    const run = playableNow(state).find((entry) => entry.action.type === "basic_run" && entry.action.serverId === "hq");
-    assert.ok(run);
-    state = hostApply(state, run.action);
-    state = playOn(state, (s) => String(s.timingKey) === "run.encounterPaw").state;
-    // The engine's own step, without the host's passing, so the window is
-    // still open to look at.
-    const broken = applyIntent(state, { type: "break_bioroid_subroutine", subIndex: 0 });
-    assert.ok(broken.ok, broken.ok ? "" : broken.error);
-    state = broken.state;
-    assert.ok(state.pendingSubroutineBreak, `${name}: the break window is open`);
-    return openStop(state, "corp");
-  });
+  // Only Tyr's Hand gives the Corp a play there, but whether the host waits
+  // for the Corp must not show it.
+  const stops = Object.values(breakWindowVariants).map((defId) => openStop(openBreakWindow(defId), "corp"));
   assert.deepEqual(stops[0], { reason: "break_interrupt", cite: "9.2.9c, 10.2.2a" });
   assert.deepEqual(stops[1], stops[0]);
+});
+
+test("in the bioroid break window the host passes for the Runner first, then waits for the Corp (CR 9.2.9c, 10.2.2a)", () => {
+  // From engine v1.148.30 the Runner, the active player, gets priority
+  // first; its pass gives the Corp priority instead of closing the window.
+  const seen = Object.entries(breakWindowVariants).map(([name, defId]) => {
+    const opened = openBreakWindow(defId);
+    assert.equal(queryLegality(opened).priority, "runner", `${name}: the Runner holds priority first`);
+    const passes: Intent[] = [];
+    const settled = settleEmptyWindows(opened, passes);
+    assert.ok(settled.pendingSubroutineBreak, `${name}: the Runner's pass does not close the window`);
+    const priority = queryLegality(settled).priority;
+    assert.equal(priority, "corp", `${name}: the host waits for the Corp`);
+    // The Corp passes after receiving priority from the Runner: the window
+    // closes and the subroutine is broken.
+    const corpPass = playableNow(settled).find(
+      (entry) => entry.actor === "corp" && entry.action.type === "pass_window",
+    );
+    assert.ok(corpPass, `${name}: the Corp may pass`);
+    const closed = hostApply(settled, corpPass.action);
+    assert.ok(!closed.pendingSubroutineBreak, `${name}: the Corp's pass closes the window`);
+    return { passes: passes.map((action) => action.type), priority, timingKey: String(settled.timingKey) };
+  });
+  assert.deepEqual(seen[0]!.passes, ["pass_window"]);
+  // The Runner sees the same thing whether the root card is Tyr's Hand.
+  assert.deepEqual(seen[1], seen[0]);
+});
+
+test("after the Corp rezzes Tyr's Hand in the bioroid break window, the host still waits for the Corp (CR 9.2.9c, 10.2.2a)", () => {
+  // Acting keeps priority with the Corp (CR 9.2.9c), and the break_interrupt
+  // stop holds for as long as the window is open.
+  const settled = settleEmptyWindows(openBreakWindow("tyrs-hand"));
+  const rez = playableNow(settled).find(
+    (entry) => entry.actor === "corp" && entry.action.type === "rez_asset" && entry.action.cardId === "planted-root",
+  );
+  assert.ok(rez, "the Corp may rez Tyr's Hand in the window");
+  const rezzed = hostApply(settled, rez.action);
+  assert.ok(rezzed.pendingSubroutineBreak, "the window is still open");
+  assert.equal(queryLegality(rezzed).priority, "corp", "the Corp keeps priority after acting");
+  assert.deepEqual(openStop(rezzed, "corp"), { reason: "break_interrupt", cite: "9.2.9c, 10.2.2a" });
 });
 
 test("a window that is empty on open information still passes by itself (host policy; CR 9.2.4b)", () => {
