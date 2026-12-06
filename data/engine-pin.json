@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.32",
+  "tag": "v1.148.33",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for CR audit area 8 (access), slices 8a to 8c: engine #1175 to #1183. One procedure for accessing a card and one access-trash point (CR 7.1, 7.1.5); the breach owns its candidates, limits and who chooses (CR 7.3, 7.4). Accesses outside a breach (Quest Completed, Hangeki, Pinhole Threading, Otoroshi, Detente, Deep Dive, Khusyuk) go through the access procedure (ch. 7). Gang Sign and Raymond Flint breach without a run; a second breach waits for the first (CR 7.3.1, 7.3.8). Hudson 1.0 prohibits other cards and never touches the random access limit (CR 7.4.2b). Pre-access choices are one procedure. access_trash_with_virus takes an optional sourceId (Freedom Khumalo). Run notes that named or described an accessed card no longer reach any seat (CR 7.1.2, 1.12.1, 10.2.2a). The host now shows an access from the step events, not the intent."
+  "notes": "Maintenance release for CR audit area 8 (access), slice 8c: engine #1184 to #1186. An access of a card the Corp or a spectator may not see always stops once at access.midAccess for the Runner, and an agenda's steal choices come at that stop, so the step tells no seat about the card (CR 7.1.2, 10.2.2b, 10.2.3a). Aeneas Informant asks about every such card. Analog Dreamers names no facedown card to the Runner (CR 4.6.3, 10.2.2a). The host must leave that stop to the Runner: it passes only a lone pass_window."
 }

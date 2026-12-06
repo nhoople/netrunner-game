@@ -1619,8 +1619,9 @@ function named(cards: ReadonlyArray<{ id: string; title?: string }>): Array<{ id
 }
 
 /** A match whose R&D has this card on top once the Corp has drawn for the turn. */
-function matchWithRdTop(defId: string) {
+function matchWithRdTop(defId: string, runnerCredits?: number) {
   const state = learnToPlaySetup(SEED);
+  if (runnerCredits !== undefined) state.runner.credits = runnerCredits;
   state.cards["top-1"] = instantiateCard(defId, "top-1", "corp:rd");
   state.corp.deck.splice(1, 0, "top-1");
   return createMatch({ setup: () => state });
@@ -1689,16 +1690,26 @@ test("a breach of HQ offers one random card from HQ, names no card in HQ, and sh
 test("the Corp is not shown a card the Runner accesses from R&D (CR 7.1.2)", async () => {
   const match = matchWithRdTop("hedge-fund");
   const runner = await accessTopOfRd(match);
+  // The access stops for the Runner even with nothing to decide, so its
+  // timing tells no seat about the card (CR 10.2.2b). The Runner sees it.
+  assert.equal(runner.glossary["top-1"]?.title, "Hedge Fund");
+  assert.equal(runner.log.at(-1)?.summary, "Runner: Access Hedge Fund");
+  const unseen = (when: string) => {
+    for (const role of ["corp", "spectator", "log"] as const) {
+      const shown = engineSnapshot(match, role);
+      assert.equal(shown.access, undefined, `${role} ${when}`);
+      assert.equal(shown.glossary["top-1"], undefined, `${role} ${when}`);
+      assert.equal(JSON.stringify(shown).includes("Hedge Fund"), false, `${role} ${when}`);
+    }
+  };
+  unseen("at the stop");
+  assert.equal(engineSnapshot(match, "corp").log.at(-1)?.summary, "Runner: Access the top card of R&D");
+  const pass = runner.legal.find((entry) => entry.intent.type === "finish_access");
+  assert.ok(pass, runner.legal.map((entry) => entry.label).join(" | "));
+  await match.submit(match.tokens.runner, "finish-access", pass.intent);
   // The access is over: the card has no trash cost and stays in R&D.
   assert.equal(cardOn(match, "top-1").zone, "corp:rd");
-  assert.equal(runner.access?.title, "Hedge Fund");
-  assert.equal(runner.log.at(-1)?.summary, "Runner: Access Hedge Fund");
-  for (const role of ["corp", "spectator", "log"] as const) {
-    const shown = engineSnapshot(match, role);
-    assert.equal(shown.access, undefined, role);
-    assert.equal(shown.log.at(-1)?.summary, "Runner: Access the top card of R&D", role);
-    assert.equal(shown.glossary["top-1"], undefined, role);
-  }
+  unseen("after the access");
 });
 
 test("the Corp is not shown a card the Runner is still accessing from R&D (CR 7.1.2)", async () => {
@@ -1713,6 +1724,57 @@ test("the Corp is not shown a card the Runner is still accessing from R&D (CR 7.
     assert.equal(shown.glossary["top-1"], undefined, role);
     assert.equal(shown.log.at(-1)?.summary, "Runner: Access the top card of R&D", role);
     assert.equal(JSON.stringify(shown.log).includes("PAD Campaign"), false, role);
+  }
+});
+
+test("the host leaves the Runner's stop at an R&D access to them, and the Corp, spectator and log see the same whatever the card is (CR 7.1.2, 10.2.2b)", async () => {
+  const atStop = async (defId: string, runnerCredits?: number) => {
+    const match = matchWithRdTop(defId, runnerCredits);
+    const runner = await accessTopOfRd(match);
+    // The engine stops for the Runner whatever the card is, and the host
+    // does not pass that stop for them: it passes only a lone Pass.
+    assert.equal((runner.view as { timingKey: string }).timingKey, "access.midAccess", defId);
+    assert.equal((runner.view as { run?: { accessingCardId?: string } }).run?.accessingCardId, "top-1");
+    return { match, runner };
+  };
+  type AtStop = Awaited<ReturnType<typeof atStop>>;
+  /** Every seat but the Runner gets the same snapshot for both cards; table chat aside. */
+  const sameForOthers = (a: AtStop, b: AtStop, when: string) => {
+    for (const role of ["corp", "spectator", "log"] as const) {
+      const left = { ...engineSnapshot(a.match, role), chat: [] };
+      const right = { ...engineSnapshot(b.match, role), chat: [] };
+      assert.deepEqual(left, right, `${role} ${when}`);
+    }
+  };
+  const kinds = (side: AtStop) => side.runner.legal.map((entry) => entry.intent.type).sort();
+
+  // An agenda and an operation with no trash cost: the Runner steals one and
+  // passes on the other (CR 7.1.6).
+  const agenda = await atStop("hostile-takeover");
+  const operation = await atStop("hedge-fund");
+  assert.ok(kinds(agenda).includes("steal_agenda"));
+  assert.equal(kinds(agenda).includes("finish_access"), false);
+  assert.ok(kinds(operation).includes("finish_access"));
+  sameForOthers(agenda, operation, "agenda against operation");
+  assert.equal(agenda.runner.glossary["top-1"]?.title, "Hostile Takeover");
+  assert.equal(operation.runner.glossary["top-1"]?.title, "Hedge Fund");
+
+  // A trash cost the Runner can pay, and one they cannot, against no trash
+  // cost (CR 7.1.5). Credits are open, so each pair has the same.
+  for (const credits of [10, 0]) {
+    const asset = await atStop("pad-campaign", credits);
+    const noCost = await atStop("hedge-fund", credits);
+    assert.equal(kinds(asset).includes("trash_accessed"), credits > 0);
+    assert.equal(kinds(noCost).includes("trash_accessed"), false);
+    sameForOthers(asset, noCost, `${credits} credits, at the stop`);
+    // The Runner passes both; the access is over and still looks the same.
+    for (const side of [asset, noCost]) {
+      const pass = side.runner.legal.find((entry) => entry.intent.type === "finish_access");
+      assert.ok(pass);
+      await side.match.submit(side.match.tokens.runner, "finish-access", pass.intent);
+      assert.equal(cardOn(side.match, "top-1").zone, "corp:rd");
+    }
+    sameForOthers(asset, noCost, `${credits} credits, after the access`);
   }
 });
 
@@ -2642,7 +2704,9 @@ async function pinholeAccessShown(rezzed: boolean): Promise<void> {
   state.cards["pin-1"] = instantiateCard("pinhole-threading", "pin-1", "runner:grip");
   state.runner.hand.push("pin-1");
   // After paying for Pinhole Threading the Runner cannot pay PAD Campaign's
-  // trash cost, so the access has nothing to decide and ends within a step.
+  // trash cost, so the access has nothing to decide. A rezzed card's access
+  // ends within a step; a facedown card's stops once for the Runner, so its
+  // timing tells no seat about it (CR 10.2.2b).
   state.runner.credits = 1;
   const match = createMatch({ setup: () => state });
   await toRunnerTurn(match);
@@ -2653,25 +2717,38 @@ async function pinholeAccessShown(rezzed: boolean): Promise<void> {
   );
   assert.ok(play);
   await match.submit(match.tokens.runner, "pinhole", play.intent);
+  /** The card a seat is shown for the access: while it waits, or once it is over. */
+  const seenAccess = (role: "runner" | "corp" | "spectator") => {
+    const snap = inEngineIds(match, role, engineSnapshot(match, role));
+    const accessing = (snap.view as { run?: { accessingCardId?: string | null } }).run?.accessingCardId;
+    return snap.access?.title ?? (accessing ? snap.glossary[accessing]?.title : undefined);
+  };
   let shown: string | undefined;
   // The access can finish on either seat's step: the Runner's pass, or the
   // Corp's last pass, after which the host passes the Runner's empty windows.
+  // A facedown card stops the access for the Runner (CR 10.2.2b), and the
+  // Runner sees it there.
   for (let i = 0; i < 20 && !shown; i += 1) {
     const runner = engineSnapshot(match, "runner");
     const mine =
       runner.legal.find((entry) => entry.intent.type === "continue_run" || entry.intent.type === "pass_window") ??
       runner.legal.find((entry) => entry.intent.type === "choose_option");
     const corpPass = engineSnapshot(match, "corp").legal.find((entry) => entry.intent.type === "pass_window");
-    if (runner.legal.length > 0 && !mine) break;
+    if (runner.legal.length > 0 && !mine) {
+      shown = seenAccess("runner");
+      break;
+    }
     if (mine) await match.submit(match.tokens.runner, `step-${i}`, mine.intent);
     else if (corpPass) await match.submit(match.tokens.corp, `corp-step-${i}`, corpPass.intent);
     else break;
-    shown = inEngineIds(match, "runner", engineSnapshot(match, "runner")).access?.title;
+    shown = seenAccess("runner");
   }
   assert.equal(shown, "PAD Campaign");
   // The Corp may look at its own installed card; the spectator may not.
-  assert.equal(engineSnapshot(match, "corp").access?.title, "PAD Campaign");
-  assert.equal(engineSnapshot(match, "spectator").access, undefined);
+  assert.equal(seenAccess("corp"), "PAD Campaign");
+  assert.equal(seenAccess("spectator"), undefined);
+  // A facedown card is named nowhere in the spectator's snapshot (CR 10.2.2a).
+  if (!rezzed) assert.equal(JSON.stringify(engineSnapshot(match, "spectator")).includes("PAD Campaign"), false);
 }
 
 test("an access an ability gives, with nothing to decide, shows the Runner the card: Pinhole Threading (CR 7.1.2)", async () => {
