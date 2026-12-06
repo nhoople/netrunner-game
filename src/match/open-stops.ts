@@ -88,6 +88,27 @@ function facedown(state: GameState, id: string): boolean {
 }
 
 /**
+ * `ids` with the Corp cards installed onto them, and onto those (CR 8.5.1a):
+ * a card installed onto a root card (Full Immersion RecStudio, Awakening
+ * Center) is in that root, and the engine offers to rez or score it there.
+ * Where installed cards are and their order is open (CR 1.13.7c, 4.1.4); only
+ * the face of a facedown one is hidden.
+ */
+function withCardsInstalledOnThem(state: GameState, ids: readonly string[]): string[] {
+  const out: string[] = [];
+  const add = (id: string, depth: number): void => {
+    out.push(id);
+    if (depth >= 8) return;
+    for (const hosted of state.cards[id]?.hostedCardIds ?? []) {
+      const card = state.cards[hosted];
+      if (card?.side === "corp" && card.installedOnHost) add(hosted, depth + 1);
+    }
+  };
+  for (const id of ids) add(id, 0);
+  return out;
+}
+
+/**
  * Whether `seat` must get priority in the open window even if it has nothing
  * to play, judged only on information the other player has (CR 10.2.2a).
  * Null when the window may pass by itself whenever Pass is the only option.
@@ -111,7 +132,10 @@ export function openStop(state: GameState, seat: "corp" | "runner"): OpenStop | 
   }
 
   if (REZ_OR_SCORE_WINDOWS.has(key)) {
-    if (servers.some((server) => server.root.some((id) => facedown(state, id)))) {
+    // A facedown card installed onto a root card counts too: otherwise the
+    // host would pause for it only when the Corp could rez or score it
+    // (CR 10.2.2a).
+    if (servers.some((server) => withCardsInstalledOnThem(state, server.root).some((id) => facedown(state, id)))) {
       return { reason: "facedown_root", cite: "9.2.7c, 9.2.7d" };
     }
     if (run && state.servers[run.attackedServerId]?.ice.some((id) => facedown(state, id))) {
