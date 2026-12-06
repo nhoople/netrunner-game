@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.28",
+  "tag": "v1.148.29",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance releases for CR audit slice 6d: v1.148.27 (engine #1163, #1164) and the fix-now v1.148.28 (#1165). Runner installs: an install waits at step 8.5.16c for a trashed program's interrupt, and Harbinger's must resolve first (CR 8.5.16c, 9.2.9f); installs by abilities offer the optional program trash (CR 8.5.6c) and Patchwork, which can always be declined (CR 9.6.9); the run's \"if successful\", Security Testing and Patron are pending together for the Runner to order (CR 6.7.4, 9.2.8d, 9.9.11a). Seat views: the public view carries the trash interrupt window (pendingTrashPrevent, CR 10.2.3a); Bazaar, Personal Workshop and Frantic Coding no longer give away what the grip or the looked cards hold (CR 10.2.2a). v1.148.28: a facedown installed Runner card's trash opens no interrupt window, which had told the Corp its type (CR 8.1.4a, 10.2.2a)."
+  "notes": "Maintenance release for CR audit area 7 (rez), slices 7a and 7b, with TL-leftovers-2: engine #1166, #1167, #1168, #1169. The rez procedure is complete and every rez goes through it: \"cannot rez\", rez cost modifiers, additional costs, alternate payments and credits that pay only rez costs, in one cost checkpoint (CR 8.1.2, 8.1.2e, 1.16.2a, 1.16.4c). PublicView.pendingRezCardId is gone. Seat views (CR 10.2.2a): Tyr's Hand's break window opens for any unrezzed root card and no longer names it; rez offers (Executive Boot Camp, HB, Mycoweb, Quarantine System, Surat City Grid, Muertos, Amazon Industrial Zone, Eliza's Toybox) open on open facts with their options hidden; an ability's rez the Corp picked does not ask again with a decline."
 }

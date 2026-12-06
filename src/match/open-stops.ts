@@ -44,7 +44,15 @@ type OpenStopReason =
    * fact, so whether the run stops here no longer tells the Runner a facedown
    * ice is Formicary-class (CR 10.2.2b, 10.2.3a).
    */
-  | "approach_server_ice";
+  | "approach_server_ice"
+  /**
+   * The interrupt window before a subroutine on bioroid ice is broken
+   * (Tyr's Hand; CR 9.2.9c). From engine v1.148.29 the engine opens it
+   * whenever the server's root holds an unrezzed card, an open fact. The
+   * Corp's rez there depends on the facedown card and its cost, so the
+   * Corp always gets priority in it (CR 10.2.2a).
+   */
+  | "break_interrupt";
 
 export interface OpenStop {
   reason: OpenStopReason;
@@ -91,6 +99,8 @@ export function openStop(state: GameState, seat: "corp" | "runner"): OpenStop | 
   const key = String(state.timingKey);
   const servers = Object.values(state.servers);
   const run = state.run;
+
+  if (state.pendingSubroutineBreak) return { reason: "break_interrupt", cite: "9.2.9c, 10.2.2a" };
 
   if (key === "run.approachPaw" && run && run.position !== null && !run.positionVacated) {
     const iceId = state.servers[run.attackedServerId]?.ice[run.position];
