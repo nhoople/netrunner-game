@@ -2498,6 +2498,35 @@ test("a window that is empty on open information still passes by itself (host po
   assert.equal(openStop(state, "corp"), null);
 });
 
+test("a facedown card installed onto a root card stops the Corp in a rez window, whatever it is (CR 8.5.1a, 10.2.2a)", () => {
+  // Full Immersion RecStudio, rezzed in a remote root, hosts a facedown
+  // PAD Campaign the Corp cannot pay to rez. Before, the host paused only
+  // when the Corp could rez it, which told the Runner what it was; now it
+  // stops the Corp whatever the card is. Once the card is rezzed, no stop.
+  let state = learnToPlaySetup(SEED);
+  const studio = instantiateCard("full-immersion-recstudio", "planted-studio", "server:hq:root");
+  const pad = instantiateCard("pad-campaign", "planted-hosted", "hosted:planted-studio" as ZoneId);
+  Object.assign(studio, { rezzed: true, faceup: true, hostedCardIds: [pad.id] });
+  Object.assign(pad, { hostId: studio.id, installedOnHost: true, rezzed: false, faceup: false });
+  state.cards[studio.id] = studio;
+  state.cards[pad.id] = pad;
+  state.servers.hq.root = [studio.id];
+  state.corp.credits = 0;
+  state = hostApply(hostApply(state, { type: "keep_starting_hand" }), { type: "keep_starting_hand" });
+  // The Corp has nothing to play here, so without the stop the host would
+  // pass this window by itself.
+  assert.equal(state.timingKey, "corp.drawPaw");
+  assert.deepEqual(
+    playableNow(state)
+      .filter((entry) => entry.actor === "corp")
+      .map((entry) => entry.action.type),
+    ["pass_window"],
+  );
+  assert.deepEqual(openStop(state, "corp"), { reason: "facedown_root", cite: "9.2.7c, 9.2.7d" });
+  Object.assign(state.cards[pad.id]!, { rezzed: true, faceup: true });
+  assert.equal(openStop(state, "corp"), null);
+});
+
 test("the host never auto-passes an action window (CR 9.2.6b)", () => {
   let state = learnToPlaySetup(SEED);
   state = hostApply(hostApply(state, { type: "keep_starting_hand" }), { type: "keep_starting_hand" });
