@@ -2403,6 +2403,39 @@ test("an advanced facedown card stops the Corp the same way whether it can be sc
   assert.equal(runs.asset![0]!.hasPlay, false);
 });
 
+test("the bioroid break window stops the Corp the same way whether the facedown root card is Tyr's Hand (CR 9.2.9c, 10.2.2a)", () => {
+  // The Runner breaks a subroutine on rezzed bioroid ice protecting HQ,
+  // whose root holds one facedown card. Only Tyr's Hand gives the Corp a
+  // play there, but whether the host waits for the Corp must not show it.
+  const variants = { tyrsHand: "tyrs-hand", breakerBayGrid: "breaker-bay-grid" };
+  const stops = Object.entries(variants).map(([name, defId]) => {
+    let state = learnToPlaySetup(SEED);
+    const ice = instantiateCard("ichi-1-0", "planted-ice", "server:hq:ice");
+    Object.assign(ice, { rezzed: true, faceup: true });
+    const root = instantiateCard(defId, "planted-root", "server:hq:root");
+    Object.assign(root, { rezzed: false, faceup: false });
+    state.cards[ice.id] = ice;
+    state.cards[root.id] = root;
+    state.servers.hq.ice = [ice.id];
+    state.servers.hq.root = [root.id];
+    state = hostApply(hostApply(state, { type: "keep_starting_hand" }), { type: "keep_starting_hand" });
+    state = playOn(state, atRunnerAction).state;
+    const run = playableNow(state).find((entry) => entry.action.type === "basic_run" && entry.action.serverId === "hq");
+    assert.ok(run);
+    state = hostApply(state, run.action);
+    state = playOn(state, (s) => String(s.timingKey) === "run.encounterPaw").state;
+    // The engine's own step, without the host's passing, so the window is
+    // still open to look at.
+    const broken = applyIntent(state, { type: "break_bioroid_subroutine", subIndex: 0 });
+    assert.ok(broken.ok, broken.ok ? "" : broken.error);
+    state = broken.state;
+    assert.ok(state.pendingSubroutineBreak, `${name}: the break window is open`);
+    return openStop(state, "corp");
+  });
+  assert.deepEqual(stops[0], { reason: "break_interrupt", cite: "9.2.9c, 10.2.2a" });
+  assert.deepEqual(stops[1], stops[0]);
+});
+
 test("a window that is empty on open information still passes by itself (host policy; CR 9.2.4b)", () => {
   // Nothing installed and no run: in the Runner's turn the Corp has no
   // facedown card that could give it a play, so neither seat is asked.
