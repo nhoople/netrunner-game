@@ -15,13 +15,13 @@ import {
   getPublicView,
   hiddenCards,
   hostedCardViews,
-  HQ_RANDOM_CANDIDATE,
   keySeatRefs,
   operationAndEventPlayCostIncreaseTotal,
   queryLegality,
   seatPayload,
   seatRefs,
   toSeatRefs,
+  type GameEvent,
   type GameState,
   type HiddenCards,
   type Intent,
@@ -465,14 +465,19 @@ export class Match {
         throw new MatchError("That action is not legal for this seat");
       }
       this.state = applied.state;
-      const accessed = drawnAccess(applied, legal.action);
       autoWalk(this.state);
-      this.passEmptyWindows();
+      // An access may finish in a window the host passes for a seat with no
+      // choice (Pinhole Threading's, after the Corp's last pass): it is this
+      // step's access too.
+      const accessEvent = lastAccess([...applied.events, ...this.passEmptyWindows()]);
       this.problemsBefore = problemsBefore;
       this.lastChanges = boardChanges(factsBefore, boardFacts(this.state));
       this.appliedIntentIds.add(intentId);
-      this.noteAccess(offeredOn, accessed);
-      const revealed = `${seatLabel(seat)}: ${accessed.type === "access_card" ? accessedLabel(this.state, accessed) : offered}`;
+      this.shownAccess = shownAccess(this.state, accessEvent);
+      // The Runner's own line names the card only once they access it: a
+      // choice before the access (an additional cost to pay, Archives
+      // Interface) is not an access (CR 7.1.2, 7.4.3).
+      const revealed = `${seatLabel(seat)}: ${legal.action.type === "access_card" && accessEvent ? accessedLabel(this.state, accessEvent.card) : offered}`;
       // A revealed card is shown to all players (CR 1.21.3), so every
       // reader of the log gets the same line.
       const shown = revealedSince(this.state, revealsBefore);
@@ -497,8 +502,8 @@ export class Match {
               // cards (CR 1.21.2a, 10.2.3b).
               opponentSummary: `${seatLabel(seat)}: ${describeIntent(this.state, legal.action, seat === "corp" ? "runner" : "corp", offeredOn)}${shown}`,
             }),
-        ...(accessedInstalled(offeredOn, accessed)
-          ? { corpSummary: `${seatLabel(seat)}: ${accessedLabel(this.state, accessed)}${shown}` }
+        ...(legal.action.type === "access_card" && accessEvent && accessedInstalled(accessEvent)
+          ? { corpSummary: `${seatLabel(seat)}: ${accessedLabel(this.state, accessEvent.card)}${shown}` }
           : {}),
         ...lookedSince(this.state, looksBefore),
         cites: citeWire(legal.cites),
@@ -654,10 +659,6 @@ export class Match {
     return role;
   }
 
-  private noteAccess(before: GameState, action: Intent): void {
-    this.shownAccess = shownAccess(before, this.state, action);
-  }
-
   /**
    * Replay the kept log from the opening state. Assigns the match only after
    * every kept entry applies.
@@ -810,8 +811,11 @@ export class Match {
    * A pass step whose actor has no other legal action is resolved immediately.
    * Paid abilities and rezzes still wait. The click is not written to the game log.
    */
-  private passEmptyWindows(): void {
-    this.state = settleEmptyWindows(this.state);
+  /** Pass the windows no seat has a choice in; the events of those passes. */
+  private passEmptyWindows(): GameEvent[] {
+    const events: GameEvent[] = [];
+    this.state = settleEmptyWindows(this.state, undefined, events);
+    return events;
   }
 
   private legalFor(role: ViewerRole, legality = queryLegality(this.state)): LegalWire[] {
@@ -904,16 +908,13 @@ function revealedSince(state: GameState, seq: number): string {
     .join("");
 }
 
-/**
- * The access an intent made. Taking HQ's random card (`HQ_RANDOM_CANDIDATE`)
- * names no card: the engine draws it as the access begins (CR 7.3.4a) and
- * names it in the result, even when the access ends the run within the
- * intent. The logged intent keeps the random choice; a replay draws the same
- * card from the same seeded state.
- */
-function drawnAccess(applied: { accessedCardId?: string }, intent: Intent): Intent {
-  if (intent.type !== "access_card" || intent.cardId !== HQ_RANDOM_CANDIDATE) return intent;
-  return applied.accessedCardId ? { type: "access_card", cardId: applied.accessedCardId } : intent;
+/** The step's last access (CR 7.2.1), from the events it returned. */
+type AccessEvent = Extract<GameEvent, { kind: "access_card" }>;
+
+function lastAccess(events: readonly GameEvent[]): AccessEvent | undefined {
+  let last: AccessEvent | undefined;
+  for (const event of events) if (event.kind === "access_card") last = event;
+  return last;
 }
 
 /** The printed card from a finished access, and whether it came from R&D. */
@@ -922,9 +923,16 @@ interface ShownAccess {
   fromRd: boolean;
 }
 
-function shownAccess(before: GameState, state: GameState, action: Intent): ShownAccess | null {
-  if (action.type !== "access_card" || state.run?.accessingCardId) return null;
-  const card = state.cards[action.cardId];
+/**
+ * The card a step accessed and finished accessing, from its `access_card`
+ * event: whatever action began the access (a run, an ability's choice,
+ * Otoroshi's subroutine), and only if it began (CR 7.1.2). A card still
+ * being accessed is shown with the run instead. HQ's random card is the one
+ * the engine drew (CR 7.3.4a).
+ */
+function shownAccess(state: GameState, access: AccessEvent | undefined): ShownAccess | null {
+  if (!access || state.run?.accessingCardId === access.card) return null;
+  const card = state.cards[access.card];
   if (!card) return null;
   return {
     card: {
@@ -935,7 +943,7 @@ function shownAccess(before: GameState, state: GameState, action: Intent): Shown
       ...printingFields(card),
       ...(card.hostedCredits != null ? { hosted: card.hostedCredits } : {}),
     },
-    fromRd: before.corp.deck.includes(action.cardId),
+    fromRd: access.from === "corp:rd",
   };
 }
 
@@ -949,19 +957,17 @@ function mayLookAtAccess(access: ShownAccess, role: ViewerRole): boolean {
 }
 
 /**
- * The Runner is accessing a card installed in a server (or hosted there):
- * the Corp may look at it too, the spectator may not (CR 7.1.2, 4.6.3).
+ * The Runner accessed a card installed in a server (or hosted there): the
+ * Corp may look at it too, the spectator may not (CR 7.1.2, 4.6.3).
  */
-function accessedInstalled(before: GameState, intent: Intent): boolean {
-  if (intent.type !== "access_card") return false;
-  const zone = String(before.cards[intent.cardId]?.zone ?? "");
-  return zone.startsWith("server:") || zone.startsWith("hosted:");
+function accessedInstalled(access: AccessEvent): boolean {
+  return access.from.startsWith("server:") || access.from.startsWith("hosted:");
 }
 
 /** The Runner's own line for an access names the card (CR 7.1.2). */
-function accessedLabel(state: GameState, intent: Intent): string {
-  const card = intent.type === "access_card" ? state.cards[intent.cardId] : undefined;
-  return card ? `Access ${card.title}` : describeIntent(state, intent);
+function accessedLabel(state: GameState, cardId: string): string {
+  const card = state.cards[cardId];
+  return card ? `Access ${card.title}` : "Access a card";
 }
 
 /** What a seat looked at after `seq`, for that seat's log line only (CR 1.21.2). */
@@ -994,14 +1000,14 @@ function replayEntries(
     if (!entry.ok) continue;
     if (entry.kind === "intent") {
       if (!entry.intent) throw new MatchError("Could not restore that position");
-      const before = state;
       const applied = applyIntent(state, entry.intent);
       if (!applied.ok) throw new MatchError("Could not restore that position");
       state = applied.state;
-      const accessed = drawnAccess(applied, entry.intent);
       autoWalk(state);
-      state = settleEmptyWindows(state);
-      access = shownAccess(before, state, accessed);
+      const settled: GameEvent[] = [];
+      state = settleEmptyWindows(state, undefined, settled);
+      const accessEvent = lastAccess([...applied.events, ...settled]);
+      access = shownAccess(state, accessEvent);
       continue;
     }
     hostEnd = entry.kind;
@@ -1065,7 +1071,7 @@ function traceEntries(
  * and a seat with pending mandatory abilities, which are legal plays and so
  * keep it from passing (CR 9.2.8e, 9.2.9f).
  */
-export function settleEmptyWindows(state: GameState, trace?: Intent[]): GameState {
+export function settleEmptyWindows(state: GameState, trace?: Intent[], events?: GameEvent[]): GameState {
   let current = state;
   for (let i = 0; i < 32; i++) {
     if (current.done) return current;
@@ -1080,6 +1086,7 @@ export function settleEmptyWindows(state: GameState, trace?: Intent[]): GameStat
     const applied = applyIntent(current, pass.action);
     if (!applied.ok) return current;
     trace?.push(pass.action);
+    events?.push(...applied.events);
     current = applied.state;
     autoWalk(current);
     const again = playable(current).filter((entry) => entry.actor === actor);
@@ -1738,7 +1745,8 @@ function grantingCardId(state: GameState, intent: Intent): string | undefined {
     case "access_trash_from_grip":
       return state.runner.installed.find((id) => state.cards[id]?.accessTrashFromGrip);
     case "access_trash_with_virus":
-      return state.runner.installed.find((id) => state.cards[id]?.accessTrashWithVirus);
+      // Freedom Khumalo's ability is on her identity, not an installed card.
+      return intent.sourceId ?? state.runner.installed.find((id) => state.cards[id]?.accessTrashWithVirus);
     case "access_host_non_agenda_faceup":
       return state.runner.installed.find((id) => state.cards[id]?.accessHostNonAgendaFaceup);
     case "choose_option":

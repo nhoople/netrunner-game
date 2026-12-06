@@ -2571,3 +2571,113 @@ test("every hidden-card play in a priority window has an open-information stop (
     }
   }
 });
+
+/** The Corp passes its windows until the Runner has an action (a facedown card the Corp may rez gives it one first). */
+async function corpPassesToRunner(match: ReturnType<typeof createMatch>): Promise<void> {
+  for (let i = 0; i < 10; i += 1) {
+    if (engineSnapshot(match, "runner").legal.length > 0) return;
+    const pass = engineSnapshot(match, "corp").legal.find((entry) => entry.intent.type === "pass_window");
+    assert.ok(pass, "the Corp has no window to pass");
+    await match.submit(match.tokens.corp, `corp-pass-${i}`, pass.intent);
+  }
+  assert.fail("the Runner never got an action");
+}
+
+test("a card behind an additional cost to access is not shown to the Runner before they pay, nor after they decline (CR 7.1.2, 7.4.3)", async () => {
+  const state = learnToPlaySetup(SEED);
+  state.cards[state.corp.identityId]!.additionalCreditsToAccessRemoteRoot = 1;
+  const asset = instantiateCard("pad-campaign", "taxed-1", "server:remote-1:root");
+  asset.rezzed = false;
+  asset.faceup = false;
+  state.cards["taxed-1"] = asset;
+  state.servers["remote-1"] = { id: "remote-1", kind: "remote", ice: [], root: ["taxed-1"] };
+  const match = createMatch({ setup: () => state });
+  await toRunnerTurn(match);
+  await corpPassesToRunner(match);
+  const step = async (name: string, wanted: (intent: Intent) => boolean) => {
+    const runner = engineSnapshot(match, "runner");
+    const item = runner.legal.find((entry) => wanted(entry.intent));
+    assert.ok(item, `${name}: ${runner.legal.map((entry) => entry.label).join(" | ")}`);
+    return inEngineIds(match, "runner", await match.submit(match.tokens.runner, name, item.intent));
+  };
+  await step("run-remote", (intent) => intent.type === "basic_run" && intent.serverId === "remote-1");
+  for (let i = 0; i < 10; i += 1) {
+    await corpPassesToRunner(match);
+    const runner = engineSnapshot(match, "runner");
+    if (runner.legal.some((entry) => entry.intent.type === "access_card")) break;
+    const onward = runner.legal.find(
+      (entry) => entry.intent.type === "continue_run" || entry.intent.type === "pass_window",
+    );
+    assert.ok(onward, runner.legal.map((entry) => entry.label).join(" | "));
+    await match.submit(match.tokens.runner, `onward-${i}`, onward.intent);
+  }
+  const asked = await step("access-remote", (intent) => intent.type === "access_card" && intent.cardId === "taxed-1");
+  // The Corp's identity asks for 1 credit before the access (CR 1.16.10).
+  const decline = asked.legal.find(
+    (entry) => entry.intent.type === "choose_option" && entry.intent.optionId === "access-tax-decline:taxed-1",
+  );
+  assert.ok(decline, asked.legal.map((entry) => entry.label).join(" | "));
+  const unseen = (snap: ReturnType<typeof engineSnapshot>, when: string) => {
+    assert.equal(snap.access, undefined, when);
+    assert.equal(snap.glossary["taxed-1"], undefined, when);
+    assert.equal(JSON.stringify(snap).includes("PAD Campaign"), false, when);
+  };
+  unseen(asked, "before paying");
+  const declined = inEngineIds(match, "runner", await match.submit(match.tokens.runner, "decline", decline.intent));
+  unseen(declined, "after declining");
+});
+
+async function pinholeAccessShown(rezzed: boolean): Promise<void> {
+  const state = learnToPlaySetup(SEED);
+  for (const [id, server] of [
+    ["attacked-1", "remote-1"],
+    ["other-1", "remote-2"],
+  ] as const) {
+    const card = instantiateCard("pad-campaign", id, `server:${server}:root`);
+    card.rezzed = rezzed;
+    card.faceup = rezzed;
+    state.cards[id] = card;
+    state.servers[server] = { id: server, kind: "remote", ice: [], root: [id] };
+  }
+  state.cards["pin-1"] = instantiateCard("pinhole-threading", "pin-1", "runner:grip");
+  state.runner.hand.push("pin-1");
+  // After paying for Pinhole Threading the Runner cannot pay PAD Campaign's
+  // trash cost, so the access has nothing to decide and ends within a step.
+  state.runner.credits = 1;
+  const match = createMatch({ setup: () => state });
+  await toRunnerTurn(match);
+  await corpPassesToRunner(match);
+  const play = engineSnapshot(match, "runner").legal.find(
+    (entry) =>
+      entry.intent.type === "play_event" && entry.intent.cardId === "pin-1" && entry.intent.serverId === "remote-1",
+  );
+  assert.ok(play);
+  await match.submit(match.tokens.runner, "pinhole", play.intent);
+  let shown: string | undefined;
+  // The access can finish on either seat's step: the Runner's pass, or the
+  // Corp's last pass, after which the host passes the Runner's empty windows.
+  for (let i = 0; i < 20 && !shown; i += 1) {
+    const runner = engineSnapshot(match, "runner");
+    const mine =
+      runner.legal.find((entry) => entry.intent.type === "continue_run" || entry.intent.type === "pass_window") ??
+      runner.legal.find((entry) => entry.intent.type === "choose_option");
+    const corpPass = engineSnapshot(match, "corp").legal.find((entry) => entry.intent.type === "pass_window");
+    if (runner.legal.length > 0 && !mine) break;
+    if (mine) await match.submit(match.tokens.runner, `step-${i}`, mine.intent);
+    else if (corpPass) await match.submit(match.tokens.corp, `corp-step-${i}`, corpPass.intent);
+    else break;
+    shown = inEngineIds(match, "runner", engineSnapshot(match, "runner")).access?.title;
+  }
+  assert.equal(shown, "PAD Campaign");
+  // The Corp may look at its own installed card; the spectator may not.
+  assert.equal(engineSnapshot(match, "corp").access?.title, "PAD Campaign");
+  assert.equal(engineSnapshot(match, "spectator").access, undefined);
+}
+
+test("an access an ability gives, with nothing to decide, shows the Runner the card: Pinhole Threading (CR 7.1.2)", async () => {
+  await pinholeAccessShown(false);
+});
+
+test("an access that finishes in a window the host passes for a seat is shown too: Pinhole Threading with nothing to rez (CR 7.1.2)", async () => {
+  await pinholeAccessShown(true);
+});
