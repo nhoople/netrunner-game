@@ -235,7 +235,14 @@ export function scenarioSetup(scenario: Scenario, seed: number): () => GameState
       const spec = scenario[side];
       const player = state[side];
       const identityId = `${side}-id`;
-      state.cards[identityId] = instantiateCard(spec.identity, identityId, side === "corp" ? "corp:hq" : "runner:grip");
+      // Each identity is faceup in the play area, in no hand (CR 1.6.1, 4.6.4a).
+      const identity = instantiateCard(
+        spec.identity,
+        identityId,
+        side === "corp" ? "corp:identity" : "runner:identity",
+      );
+      identity.faceup = true;
+      state.cards[identityId] = identity;
       player.identityId = identityId;
 
       const listed = [

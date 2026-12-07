@@ -1649,6 +1649,13 @@ function spectatorView(state: GameState, hidden: HiddenCards): unknown {
     // The run, its server and phase, is open information (CR 10.2.3a); a card
     // in it the spectator may not see is taken out by `seatPayload`.
     run: view.run,
+    // That a player is choosing, and that damage is about to be dealt, is
+    // open information (CR 10.2.3a). The engine's spectator view takes out
+    // an option that names a card the spectator may not see, even in a
+    // choice shown to the chooser's opponent, and a choice whose existence
+    // would tell them a hidden card (CR 1.21.2, 10.2.2a; engine v1.148.35).
+    pendingChoice: view.pendingChoice,
+    pendingDamage: view.pendingDamage,
     // Facedown set-aside cards are open as a location only (CR 4.8.6, 4.8.7).
     setAside: view.setAside,
     removedFromGame: removedFromGameCards(state),

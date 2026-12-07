@@ -6,12 +6,9 @@
  * Runner: https://nullsignal.games/players/learn-to-play/learn-to-play-runner/
  */
 import {
-  createInitialState,
   deckbuildingReport,
-  instantiateCard,
   loadCardCatalog,
-  seedRng,
-  type CardInstance,
+  setupGame,
   type DeckbuildingReport,
   type GameState,
 } from "netrunner-engine";
@@ -108,7 +105,9 @@ export function learnToPlayDeck(
 /** A card the catalog loaded. Declaration fields are already written onto it. */
 type CatalogCard = {
   id: string;
+  title?: string;
   type: string;
+  subtypes?: string[];
   side: "corp" | "runner";
   faction?: string;
   influence?: number;
@@ -121,10 +120,20 @@ type CatalogCard = {
   zeroInfluenceIfCardsInDeckGte?: number;
   zeroInfluenceIfAssetsInDeckGte?: number;
   zeroInfluenceIfNonAllianceFactionCardsGte?: { threshold?: number };
-  zeroInfluenceIfCardCopiesGte?: { cardId?: string; threshold?: number };
+  zeroInfluenceIfCardCopiesGte?: { cardId: string; threshold: number };
+  /** Adam: Compulsive Hacker starts with this many directives installed (CR 1.5.3). */
+  startWithDirectiveCards?: number;
 };
 
 const NEUTRAL_FACTIONS = new Set(["neutral-corp", "neutral-runner"]);
+
+/**
+ * The System Gateway starter identities are for that pack's decks only and
+ * are not legal under the full deck construction rules (CR 1.4.1a), so the
+ * full rules' ban on out-of-faction cards with no influence cost (CR 1.4.4)
+ * does not apply to them: their decks hold other factions' agendas.
+ */
+const STARTER_IDENTITIES = new Set([CORP_IDENTITY, RUNNER_IDENTITY]);
 
 /**
  * Only out-of-faction cards cost influence. Neutral cards are out-of-faction
@@ -147,8 +156,19 @@ export interface DeckReview {
  * (CR 1.4.3a). Size, influence, and agenda points are the engine report
  * (CR 1.4.3, CR 1.4.5, CR 1.4.6). Those limits do not apply once the game
  * has started (CR 3.1.2). Format bans are not part of this check.
+ *
+ * Extra cards (CR 1.5): Adam brings at least 3 differently named directives
+ * outside the deck (`directives`, CR 1.5.3a), which count toward no deck
+ * limit (CR 1.5.3c). Jinteki Biotech and Méliès U bring their other copies
+ * (CR 1.5.2a, 1.5.2b), which the engine gives every such identity, so they
+ * are not listed; an identity in the deck itself is refused (CR 1.4.4).
  */
-export function reviewSubmittedDeck(side: "corp" | "runner", identityId: string, cards: readonly string[]): DeckReview {
+export function reviewSubmittedDeck(
+  side: "corp" | "runner",
+  identityId: string,
+  cards: readonly string[],
+  directives: readonly string[] = [],
+): DeckReview {
   const catalog = loadCardCatalog();
   const identity = catalog.get(identityId) as CatalogCard | undefined;
   if (!identity) {
@@ -181,10 +201,14 @@ export function reviewSubmittedDeck(side: "corp" | "runner", identityId: string,
       problems.push(`${id} is not a ${side} card`);
       continue;
     }
-    const copiesOf = card.zeroInfluenceIfCardCopiesGte;
+    const inFaction = inFactionWith(identity, card);
+    if (!inFaction && card.influence === undefined && !STARTER_IDENTITIES.has(identity.id)) {
+      problems.push(`${id} is out of faction and has no influence cost (CR 1.4.4)`);
+      continue;
+    }
     entries.push({
       defId: card.id,
-      influence: inFactionWith(identity, card) ? 0 : card.influence,
+      influence: inFaction ? 0 : card.influence,
       faction: card.faction,
       type: card.type,
       agendaPoints: card.agendaPoints,
@@ -194,9 +218,10 @@ export function reviewSubmittedDeck(side: "corp" | "runner", identityId: string,
       zeroInfluenceIfCardsInDeckGte: card.zeroInfluenceIfCardsInDeckGte,
       zeroInfluenceIfAssetsInDeckGte: card.zeroInfluenceIfAssetsInDeckGte,
       zeroInfluenceIfNonAllianceFactionCardsGte: card.zeroInfluenceIfNonAllianceFactionCardsGte?.threshold,
-      zeroInfluenceIfCardCopiesGte: copiesOf?.cardId === card.id ? copiesOf.threshold : undefined,
+      zeroInfluenceIfCardCopiesGte: card.zeroInfluenceIfCardCopiesGte,
     });
   }
+  problems.push(...directiveProblems(catalog, identity, directives));
 
   const report = deckbuildingReport(entries, {
     side,
@@ -221,9 +246,43 @@ export function reviewSubmittedDeck(side: "corp" | "runner", identityId: string,
   return { legal: problems.length === 0, report, problems };
 }
 
+/**
+ * Adam's directives brought outside the deck (CR 1.5.3a): at least as many
+ * differently named directives as the identity starts with installed. Any
+ * other identity brings none.
+ */
+function directiveProblems(
+  catalog: ReturnType<typeof loadCardCatalog>,
+  identity: CatalogCard,
+  directives: readonly string[],
+): string[] {
+  const needed = identity.startWithDirectiveCards ?? 0;
+  if (needed === 0) {
+    return directives.length > 0 ? [`${identity.id} brings no directives outside the deck (CR 1.5.3a)`] : [];
+  }
+  const problems: string[] = [];
+  const titles = new Set<string>();
+  for (const id of directives) {
+    const card = catalog.get(id) as CatalogCard | undefined;
+    if (!card || card.side !== "runner" || !(card.subtypes ?? []).includes("directive")) {
+      problems.push(`${id} is not a directive (CR 1.5.3a)`);
+      continue;
+    }
+    titles.add(card.title ?? card.id);
+  }
+  if (titles.size < needed) {
+    problems.push(
+      `${identity.id} needs ${needed} differently named directives outside the deck; got ${titles.size} (CR 1.5.3a)`,
+    );
+  }
+  return problems;
+}
+
 interface DeckList {
   identityId: string;
   cards: string[];
+  /** Adam's directives, brought outside the deck (CR 1.5.3a). */
+  directives?: string[];
 }
 
 /** Enough to deal the same opening again. The applied intents are the rest of the match. */
@@ -247,11 +306,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function deckBody(value: unknown): { identityId: string; cards: string[] } | null {
+function isStringList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((id) => typeof id === "string");
+}
+
+function deckBody(value: unknown): DeckList | null {
   if (!isRecord(value)) return null;
   if (typeof value.identityId !== "string") return null;
-  if (!Array.isArray(value.cards) || value.cards.some((id) => typeof id !== "string")) return null;
-  return { identityId: value.identityId, cards: value.cards };
+  if (!isStringList(value.cards)) return null;
+  if (value.directives !== undefined && !isStringList(value.directives)) return null;
+  return {
+    identityId: value.identityId,
+    cards: value.cards,
+    ...(value.directives?.length ? { directives: value.directives } : {}),
+  };
 }
 
 /**
@@ -292,8 +360,8 @@ export function matchSetupFromBody(body: unknown, seed?: number): MatchSetup {
       error: "A submitted match needs a Corp deck and a Runner deck.",
     };
   }
-  const corpReview = reviewSubmittedDeck("corp", corp.identityId, corp.cards);
-  const runnerReview = reviewSubmittedDeck("runner", runner.identityId, runner.cards);
+  const corpReview = reviewSubmittedDeck("corp", corp.identityId, corp.cards, corp.directives);
+  const runnerReview = reviewSubmittedDeck("runner", runner.identityId, runner.cards, runner.directives);
   if (!corpReview.legal || !runnerReview.legal) {
     return {
       ok: false,
@@ -303,19 +371,10 @@ export function matchSetupFromBody(body: unknown, seed?: number): MatchSetup {
       runner: runnerReview,
     };
   }
-  return opened(
-    () =>
-      dealSetup(
-        corp.identityId,
-        corp.cards,
-        runner.identityId,
-        runner.cards,
-        seed,
-        "Submitted decks. First to 6 agenda points.",
-      ),
-    seed,
-    { corp, runner },
-  );
+  return opened(() => dealSetup(corp, runner, seed, "Submitted decks. First to 6 agenda points."), seed, {
+    corp,
+    runner,
+  });
 }
 
 function opened(
@@ -331,15 +390,7 @@ function opened(
 export function setupForOpening(opening: MatchOpening): () => GameState {
   if ("preset" in opening) return () => learnToPlaySetup(opening.seed, opening.preset);
   if ("scenario" in opening) return scenarioSetup(opening.scenario, opening.seed);
-  return () =>
-    dealSetup(
-      opening.corp.identityId,
-      opening.corp.cards,
-      opening.runner.identityId,
-      opening.runner.cards,
-      opening.seed,
-      "Submitted decks. First to 6 agenda points.",
-    );
+  return () => dealSetup(opening.corp, opening.runner, opening.seed, "Submitted decks. First to 6 agenda points.");
 }
 
 /** Deterministic PRNG (mulberry32) for seeded test shuffles. */
@@ -352,15 +403,6 @@ export function mulberry32(seed: number): () => number {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-}
-
-function shuffle<T>(items: T[], random: () => number = Math.random): void {
-  for (let i = items.length - 1; i > 0; i--) {
-    const j = Math.floor(random() * (i + 1));
-    const swap = items[i]!;
-    items[i] = items[j]!;
-    items[j] = swap;
-  }
 }
 
 interface DealtCard {
@@ -388,75 +430,33 @@ export function instancePile(side: "corp" | "runner", defIds: readonly string[],
   });
 }
 
-function dealSetup(
-  corpIdentity: string,
-  corpCards: readonly string[],
-  runnerIdentity: string,
-  runnerCards: readonly string[],
-  seed: number | undefined,
-  logLine: string,
-): GameState {
-  const state = createInitialState({
-    agendaPointsToWin: 6,
-    stopAfterFirstCycle: false,
-  });
-  const cards: Record<string, CardInstance> = {};
-  const put = (card: CardInstance) => {
-    cards[card.id] = card;
-  };
-
-  put(instantiateCard(corpIdentity, "corp-id", "corp:hq"));
-  put(instantiateCard(runnerIdentity, "runner-id", "runner:grip"));
-
+/**
+ * Set up the game through the engine (CR 1.6): identities in the play area,
+ * decks shuffled, Adam's directives installed, then the starting hands.
+ */
+function dealSetup(corp: DeckList, runner: DeckList, seed: number | undefined, logLine: string): GameState {
   // One seed decides the card ids, the opening shuffle, and every later
   // shuffle and random pick, so the opening and its applied intents replay
   // to the same match. Without a seed the match is still random.
   const random = seed === undefined ? Math.random : mulberry32(seed);
-  const corpDealt = instancePile("corp", corpCards, random);
-  const runnerDealt = instancePile("runner", runnerCards, random);
-  shuffle(corpDealt, random);
-  shuffle(runnerDealt, random);
-  seedRng(state, Math.floor(random() * 4294967296));
-
-  for (const card of corpDealt) put(instantiateCard(card.slug, card.id, "corp:rd"));
-  for (const card of runnerDealt) put(instantiateCard(card.slug, card.id, "runner:stack"));
-  const corpPile = corpDealt.map((card) => card.id);
-  const runnerPile = runnerDealt.map((card) => card.id);
-
-  const corpHand = corpPile.splice(0, 5);
-  const runnerHand = runnerPile.splice(0, 5);
-  for (const id of corpHand) cards[id]!.zone = "corp:hq";
-  for (const id of runnerHand) cards[id]!.zone = "runner:grip";
-
-  state.cards = cards;
-  state.corp.identityId = "corp-id";
-  state.corp.deck = corpPile;
-  state.corp.hand = corpHand;
-  state.corp.discardPile = [];
-  state.corp.scoreArea = [];
-  state.corp.installed = [];
-  state.corp.credits = 5;
-  state.corp.clicks = 0;
-  state.corp.tags = 0;
-  state.runner.identityId = "runner-id";
-  state.runner.deck = runnerPile;
-  state.runner.hand = runnerHand;
-  state.runner.discardPile = [];
-  state.runner.scoreArea = [];
-  state.runner.installed = [];
-  state.runner.credits = 5;
-  state.runner.clicks = 0;
-  state.runner.tags = 0;
-  state.runner.link = cards["runner-id"]?.link ?? 0;
-  for (const server of Object.values(state.servers)) {
-    server.ice = [];
-    server.root = [];
-  }
-  state.done = false;
-  state.winner = null;
-  state.winReason = null;
-  state.log = [logLine];
-  return state;
+  const corpDealt = instancePile("corp", corp.cards, random);
+  const directives = runner.directives ?? [];
+  // One pile for the Runner's cards, so a directive's id never repeats a deck card's.
+  const runnerDealt = instancePile("runner", [...runner.cards, ...directives], random);
+  const deckCards = runnerDealt.slice(0, runner.cards.length);
+  const brought = runnerDealt.slice(runner.cards.length);
+  const card = (dealt: DealtCard) => ({ id: dealt.id, defId: dealt.slug });
+  return setupGame({
+    corp: { identityId: corp.identityId, cards: corpDealt.map(card) },
+    runner: {
+      identityId: runner.identityId,
+      cards: deckCards.map(card),
+      ...(brought.length ? { directives: brought.map(card) } : {}),
+    },
+    random,
+    agendaPointsToWin: 6,
+    label: logLine,
+  });
 }
 
 /**
@@ -470,5 +470,5 @@ export function learnToPlaySetup(seed?: number, list: LearnToPlayList = "starter
     list === "expanded"
       ? "Expanded learn-to-play start. The Syndicate vs The Catalyst, with the booster cards. First to 6 agenda points."
       : "Learn-to-play start. The Syndicate vs The Catalyst. First to 6 agenda points.";
-  return dealSetup(corp.identityId, corp.cards, runner.identityId, runner.cards, seed, logLine);
+  return dealSetup(corp, runner, seed, logLine);
 }

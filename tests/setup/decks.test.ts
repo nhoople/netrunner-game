@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checkInvariants } from "netrunner-engine";
-import { learnToPlayDeck, learnToPlaySetup, matchSetupFromBody, reviewSubmittedDeck } from "../../src/setup/decks.js";
+import {
+  learnToPlayDeck,
+  learnToPlaySetup,
+  matchSetupFromBody,
+  reviewSubmittedDeck,
+  setupForOpening,
+} from "../../src/setup/decks.js";
 
 test("no submitted decks starts the learn-to-play match", () => {
   const decision = matchSetupFromBody(undefined, 42);
@@ -177,4 +183,82 @@ test("in-faction cards cost no influence; out-of-faction and neutral cards do (C
   assert.equal(over.report?.influence, 26);
   assert.equal(over.report?.overInfluence, true);
   assert.match(over.problems.join(" "), /influence 26 exceeds 15 \(CR 1\.4\.5\)/);
+});
+
+const ADAM = "adam-compulsive-hacker";
+const DIRECTIVES = ["always-be-running", "neutralize-all-threats", "safety-first"];
+
+test("Adam brings at least 3 differently named directives outside the deck (CR 1.5.3a)", () => {
+  const deck = learnToPlayDeck("runner").cards;
+  const problems = (directives: string[]) => reviewSubmittedDeck("runner", ADAM, deck, directives).problems.join(" ");
+  assert.doesNotMatch(problems(DIRECTIVES), /directive/);
+  // Any number over 3 (CR 1.5.3a).
+  assert.doesNotMatch(problems([...DIRECTIVES, "always-be-running"]), /directive/);
+  // Two names, three cards: not 3 differently named.
+  assert.match(
+    problems(["always-be-running", "always-be-running", "safety-first"]),
+    /needs 3 differently named directives outside the deck; got 2 \(CR 1\.5\.3a\)/,
+  );
+  assert.match(problems(["always-be-running", "safety-first", "sure-gamble"]), /sure-gamble is not a directive/);
+});
+
+test("the directives Adam brings count toward no deck limit, and no other identity brings any (CR 1.5.3a, 1.5.3c)", () => {
+  const deck = learnToPlayDeck("runner").cards;
+  const without = reviewSubmittedDeck("runner", ADAM, deck, DIRECTIVES);
+  assert.equal(without.report?.deckSize, deck.length);
+  assert.equal(without.report?.influence, reviewSubmittedDeck("runner", ADAM, deck).report?.influence);
+  const other = reviewSubmittedDeck("runner", "kate-mac-mccaffrey-digital-tinker", deck, DIRECTIVES);
+  assert.match(other.problems.join(" "), /brings no directives outside the deck \(CR 1\.5\.3a\)/);
+});
+
+test("a submitted Adam match starts with 3 different directives installed, outside the stack (CR 1.5.3b)", () => {
+  const corp = learnToPlayDeck("corp");
+  const runner = {
+    identityId: ADAM,
+    cards: learnToPlayDeck("runner").cards,
+    directives: [...DIRECTIVES, "always-be-running"],
+  };
+  const state = setupForOpening({ seed: 7, corp, runner })();
+  const installed = state.runner.installed.map((id) => state.cards[id]!.defId).sort();
+  assert.deepEqual(installed, [...DIRECTIVES].sort());
+  assert.equal(state.runner.hand.length + state.runner.deck.length, runner.cards.length);
+  assert.deepEqual(checkInvariants(state), []);
+});
+
+test("an out-of-faction card with no influence cost is refused, as an agenda is (CR 1.4.4)", () => {
+  const haas = "haas-bioroid-precision-design";
+  const review = reviewSubmittedDeck("corp", haas, ["hostile-takeover", ...learnToPlayDeck("corp").cards.slice(1)]);
+  assert.equal(review.legal, false);
+  assert.match(
+    review.problems.join(" "),
+    /hostile-takeover is out of faction and has no influence cost \(CR 1\.4\.4\)/,
+  );
+  // The Syndicate's own pack deck holds other factions' agendas (CR 1.4.1a).
+  const syndicate = learnToPlayDeck("corp");
+  assert.doesNotMatch(
+    reviewSubmittedDeck("corp", syndicate.identityId, syndicate.cards).problems.join(" "),
+    /no influence cost/,
+  );
+});
+
+test("Méliès U and Jinteki Biotech bring their other copies outside the deck, never in it (CR 1.5.2, 1.4.4)", () => {
+  for (const identity of ["melies-u-only-the-brightest", "jinteki-biotech-life-imagined"]) {
+    const cards = learnToPlayDeck("corp").cards;
+    assert.doesNotMatch(reviewSubmittedDeck("corp", identity, cards).problems.join(" "), /identity/, identity);
+    assert.match(
+      reviewSubmittedDeck("corp", identity, [...cards, identity]).problems.join(" "),
+      /is an identity and is outside the deck/,
+      identity,
+    );
+  }
+});
+
+test("PAD Factory costs no influence with 3 PAD Campaigns in the deck (CR 1.4.5)", () => {
+  const haas = "haas-bioroid-precision-design";
+  const base = learnToPlayDeck("corp").cards;
+  const influence = (cards: string[]) => reviewSubmittedDeck("corp", haas, [...base, ...cards]).report?.influence ?? 0;
+  const campaigns = (n: number) => Array.from({ length: n }, () => "pad-campaign");
+  // With 2 PAD Campaigns PAD Factory costs its printed 2; with 3 it is free.
+  assert.equal(influence(["pad-factory", ...campaigns(2)]) - influence(campaigns(2)), 2);
+  assert.equal(influence(["pad-factory", ...campaigns(3)]) - influence(campaigns(3)), 0);
 });
