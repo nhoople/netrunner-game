@@ -42,10 +42,12 @@ test("every seat's snapshot names the cards Skorpios sets aside while the Corp c
   assert.equal(aside.length, 2);
   const titles = aside.map((id) => state.cards[id]!.title).sort();
   assert.equal(state.pendingChoice?.chooser, "corp");
+  // The Corp has no set-aside card, so the set-aside zone holds only these.
+  assert.deepEqual([...(state.corp.setAside ?? []), ...(state.corp.corpSetAside ?? [])], []);
 
   const match = createMatch({ setup: () => state });
   for (const role of ["corp", "runner", "spectator"] as const) {
-    const shown = boardModel(match.snapshotForRole(role) as SeatWire).setAside.filter((card) => card.side === "runner");
+    const shown = boardModel(match.snapshotForRole(role) as SeatWire).setAside;
     assert.deepEqual(shown.map((card) => card.title).sort(), titles, role);
     for (const card of shown) assert.equal(card.hidden, false, role);
     // The cards left the grip: no seat counts them in it.
