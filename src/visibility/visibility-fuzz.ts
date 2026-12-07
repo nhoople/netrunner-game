@@ -434,7 +434,9 @@ class ObjectTracker {
  * card in a deck is not visible to either player (CR 4.1.5), and one in a
  * hand only to its owner (CR 4.1.6), nor a facedown card in Archives by
  * anyone but the Corp (CR 4.4.2, CR 4.4.6c). An identity is in the play
- * area from the start (CR 4.6.1), whatever zone its card was dealt to.
+ * area from the start (CR 4.6.1), whatever zone its card was dealt to. A
+ * card hosted facedown without being installed only by its controller (CR
+ * 1.13.7d).
  */
 function trackable(card: Card, viewer: Viewer): boolean {
   if (card.type === "identity") return true;
@@ -443,6 +445,12 @@ function trackable(card: Card, viewer: Viewer): boolean {
   if (zone === "corp:hq" || zone === "runner:grip") return viewer === card.side;
   // Archives is not ordered, and its facedown cards are the Corp's to see (CR 4.4.2, CR 4.4.6c).
   if (zone === "corp:archives" && !card.faceup) return viewer === "corp";
+  // Cards hosted facedown without being installed are not ordered and can be
+  // freely arranged by their controller (CR 1.13.7d): only that seat may
+  // tell them apart (Bookmark, Glenn Station).
+  if (zone.startsWith("hosted:") && !card.installedOnHost && !card.faceup) {
+    return viewer === card.side;
+  }
   return true;
 }
 
