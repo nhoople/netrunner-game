@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.37",
+  "tag": "v1.148.38",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for CR audit slice Cut B2 (aliases, renames and labels): engine #1195, paired with cards v1.148.7. The 27 kind aliases are gone (card JSON names install_corp_card, may_run_server, run_server, may_jack_out and bypass_ice); Tracker, No One Home and Tucana kinds renamed; Dorm Computer runs with no Decline (1.2.4); Psychographics' X is its play cost, 0 allowed, at most the Runner's tags (1.16.2c, 8.6.2a)."
+  "notes": "Maintenance release for CR audit slice Cut B3 (run flow): engine #1197, paired with cards v1.148.7 (unchanged). Backup Plan bypasses only its named ice, and a named bypass spends the run's first-encounter bypass (6.5.8a, 6.9.3a); hosted ice trashed mid-encounter ends it (6.2.7c); encounter-end abilities are met however the encounter ends (6.1.4); Snitch, Obelus and MaW are pending abilities (10.3.1a); Slipstream and Code Replicator approach the ice, with their jack-out choice (6.2.8a, 6.1.3b); forced encounters keep the position (6.5.9a); optional instead-of-breaching effects decide when the breach would begin (6.7.4c, 9.9.11a)."
 }
