@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.38",
+  "tag": "v1.148.39",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for CR audit slice Cut B3 (run flow): engine #1197, paired with cards v1.148.7 (unchanged). Backup Plan bypasses only its named ice, and a named bypass spends the run's first-encounter bypass (6.5.8a, 6.9.3a); hosted ice trashed mid-encounter ends it (6.2.7c); encounter-end abilities are met however the encounter ends (6.1.4); Snitch, Obelus and MaW are pending abilities (10.3.1a); Slipstream and Code Replicator approach the ice, with their jack-out choice (6.2.8a, 6.1.3b); forced encounters keep the position (6.5.9a); optional instead-of-breaching effects decide when the breach would begin (6.7.4c, 9.9.11a)."
+  "notes": "Maintenance release for CR audit slice Cut B4 (hosting, trash and moves): engine #1199, paired with cards v1.148.7 (unchanged). moveCard keeps removed-from-game cards there, unhosts on any move off a host, and ends effects on the previous object (4.9.5, 1.13.12, 1.12.1); hosting without installing goes through hostCard (1.13.2a); a departed host's hosted cards are trashed before priority (1.13.13, 10.3.3); every trash names its trasher (1.14.5a); Runner cards trashed together are one set (10.4.3); icebreaker mods name their icebreaker as the install destination (8.5.16b); Tao Salonga onto Awakening Center ends the encounter (6.2.7c); facedown hosted cards that are not installed keep a stable ref only for their controller (1.13.7d)."
 }
