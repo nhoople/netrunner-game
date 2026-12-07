@@ -1,8 +1,8 @@
 {
-  "tag": "v1.148.6",
+  "tag": "v1.148.7",
   "repo": "https://github.com/nhoople/netrunner-cards-data",
-  "rawBase": "https://raw.githubusercontent.com/nhoople/netrunner-cards-data/v1.148.6",
-  "archiveUrl": "https://codeload.github.com/nhoople/netrunner-cards-data/tar.gz/refs/tags/v1.148.6",
+  "rawBase": "https://raw.githubusercontent.com/nhoople/netrunner-cards-data/v1.148.7",
+  "archiveUrl": "https://codeload.github.com/nhoople/netrunner-cards-data/tar.gz/refs/tags/v1.148.7",
   "dataPrefix": "data",
   "required": [
     "rules/schema.json",
@@ -21,5 +21,5 @@
     "print/printings",
     "print/printed"
   ],
-  "notes": "Pair cards v1.148.6: paired cut B1 card JSON. Card data fixes for the CR audit's cut B findings: jack_out for Lionsmane and Flip Switch, IP Enforcement's play cost X, the oneInstruction sweep, Conduit's run-end trigger, required installs, installOnIce \"rezzed\", installOnIcebreaker, Daily Quest's action-phase rez, Biawak and Tithonium forfeit, Lightning Laboratory's count, and prevention fields for Net Shield, Muresh, No One Home and Fall Guy. Data layout as v1.148.0 (rules/, print/, formats/, rulings/). CR pin v26.03."
+  "notes": "Pair cards v1.148.7: paired cut B2 card JSON. The 27 kind aliases rewritten to their merged kinds; Diviner, Tracker, No One Home, Tucana, Dorm Computer and Labyrinthine Servers renamed or merged; Psychographics' X is its play cost; Dedicated Processor's installOnIcebreaker; labels for areas 5-9, 14 and 16. Data layout as v1.148.0 (rules/, print/, formats/, rulings/). CR pin v26.03."
 }
