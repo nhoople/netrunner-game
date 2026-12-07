@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.33",
+  "tag": "v1.148.34",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for CR audit area 8 (access), slice 8c: engine #1184 to #1186. An access of a card the Corp or a spectator may not see always stops once at access.midAccess for the Runner, and an agenda's steal choices come at that stop, so the step tells no seat about the card (CR 7.1.2, 10.2.2b, 10.2.3a). Aeneas Informant asks about every such card. Analog Dreamers names no facedown card to the Runner (CR 4.6.3, 10.2.2a). The host must leave that stop to the Runner: it passes only a lone pass_window."
+  "notes": "Maintenance release for CR audit area 9 (damage and prevention): engine #1188. One damage procedure and one prevent helper. Net Shield is offered in the damage window (CR 9.9.4d); first-each-turn damage interrupts count per type, and Muresh Bodysuit's is mandatory. Recon Drone's X is a cost-x choice paid with the trash (9.1.6a). The Cleaners resolves when the Corp has priority (9.2.9c), so accept_damage can leave damage pending. Skorpios makes one choice for cards trashed together (10.4.3) and sets them aside faceup (4.8.6). Marilyn Campaign's choice pauses the trash (9.6.9c). The Runner is flatlined at the discard step (1.7.2b)."
 }
