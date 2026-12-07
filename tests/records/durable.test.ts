@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
-import { learnToPlaySetup } from "../../src/setup/decks.js";
+import { learnToPlayDeck, learnToPlaySetup, setupForOpening } from "../../src/setup/decks.js";
 import { loadDurableMatches, saveDurableMatch } from "../../src/records/durable.js";
 import { createMatch, type SeatSnapshot } from "../../src/match/match.js";
 
@@ -47,6 +47,28 @@ describe("durable matches", () => {
     assert.equal(after.viewer, "corp");
     const runner = JSON.stringify(loaded.snapshotForToken(loaded.tokens.runner));
     for (const title of handTitles(after)) assert.equal(runner.includes(title), false);
+  });
+
+  it("reloads a submitted Adam match with its directives installed (CR 1.5.3b)", () => {
+    const dir = tempDir();
+    const directives = ["always-be-running", "neutralize-all-threats", "safety-first"];
+    const opening = {
+      seed: 11,
+      corp: learnToPlayDeck("corp"),
+      runner: { identityId: "adam-compulsive-hacker", cards: learnToPlayDeck("runner").cards, directives },
+    };
+    const match = createMatch({ id: "adam", setup: setupForOpening(opening) });
+    saveDurableMatch(dir, match, opening);
+
+    const [loaded] = loadDurableMatches(dir);
+    assert.ok(loaded);
+    const installed = (snapshot: SeatSnapshot) => {
+      const view = snapshot.view as { self?: { installed?: string[] } };
+      return (view.self?.installed ?? []).map((id) => snapshot.glossary[id]?.title ?? id).sort();
+    };
+    const before = installed(match.snapshotForToken(match.tokens.runner));
+    assert.equal(before.length, 3);
+    assert.deepEqual(installed(loaded.snapshotForToken(loaded.tokens.runner)), before);
   });
 
   it("drops intents the log page rewound before the file was written", async () => {

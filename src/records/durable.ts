@@ -133,10 +133,19 @@ function parseOpening(value: unknown): MatchOpening | undefined {
   return { seed: value.seed, corp, runner };
 }
 
-function deckList(value: unknown): { identityId: string; cards: string[] } | undefined {
-  if (!isRecord(value) || typeof value.identityId !== "string" || !Array.isArray(value.cards)) return undefined;
-  if (value.cards.some((id) => typeof id !== "string")) return undefined;
-  return { identityId: value.identityId, cards: value.cards as string[] };
+/** A saved deck: its identity, its cards, and Adam's directives brought outside it (CR 1.5.3a). */
+function deckList(value: unknown): { identityId: string; cards: string[]; directives?: string[] } | undefined {
+  if (!isRecord(value) || typeof value.identityId !== "string" || !isStringList(value.cards)) return undefined;
+  if (value.directives !== undefined && !isStringList(value.directives)) return undefined;
+  return {
+    identityId: value.identityId,
+    cards: value.cards,
+    ...(value.directives?.length ? { directives: value.directives } : {}),
+  };
+}
+
+function isStringList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((id) => typeof id === "string");
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.34",
+  "tag": "v1.148.35",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for CR audit area 9 (damage and prevention): engine #1188. One damage procedure and one prevent helper. Net Shield is offered in the damage window (CR 9.9.4d); first-each-turn damage interrupts count per type, and Muresh Bodysuit's is mandatory. Recon Drone's X is a cost-x choice paid with the trash (9.1.6a). The Cleaners resolves when the Corp has priority (9.2.9c), so accept_damage can leave damage pending. Skorpios makes one choice for cards trashed together (10.4.3) and sets them aside faceup (4.8.6). Marilyn Campaign's choice pauses the trash (9.6.9c). The Runner is flatlined at the discard step (1.7.2b)."
+  "notes": "Maintenance release for CR audit area 16 (game setup and end): engine #1190. setupGame sets up in CR 1.6's order: identities faceup in the play area in corp:identity and runner:identity (1.6.1, 4.6.4a), Adam's directives installed (1.5.3b), Ayla sets aside before the starting hand (1.6.1a), and mulligans through moveCard with choose_mulligan events. One win check in gameEnd.ts records end_game (1.7.1); a Corp that cannot draw its starting hand loses (1.7.2c). A spectator no longer sees the grip cards of a choice shown to the chooser's opponent (Chronos Protocol; 1.21.2, 10.2.2a), and the Corp may not see R&D cards the Runner arranges (8.3.3a)."
 }
