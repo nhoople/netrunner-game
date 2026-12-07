@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.35",
+  "tag": "v1.148.36",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for CR audit area 16 (game setup and end): engine #1190. setupGame sets up in CR 1.6's order: identities faceup in the play area in corp:identity and runner:identity (1.6.1, 4.6.4a), Adam's directives installed (1.5.3b), Ayla sets aside before the starting hand (1.6.1a), and mulligans through moveCard with choose_mulligan events. One win check in gameEnd.ts records end_game (1.7.1); a Corp that cannot draw its starting hand loses (1.7.2c). A spectator no longer sees the grip cards of a choice shown to the chooser's opponent (Chronos Protocol; 1.21.2, 10.2.2a), and the Corp may not see R&D cards the Runner arranges (8.3.3a)."
+  "notes": "Maintenance release for CR audit slice Cut B1 (paired cut B card fixes): engine #1193, paired with cards v1.148.6. Lionsmane and Flip Switch jack out through the jack-out procedure (1.16.11b, 6.1.5); Conduit counts at the run's end and at the R&D breach (6.9.6d, 7.3.5b); Hermes' choice is the Runner's, among unrezzed cards named by position (1.15.2, 8.1.1, 10.2.2a); IP Enforcement's play cost is X (8.6.2a); Daily Quest rezzes only in the action phase (5.6.2a); Biawak and Tithonium forfeit to pay their rez cost (1.16.2e); Lightning Laboratory derezzes exactly 2; prevention windows for Net Shield, Muresh Bodysuit, No One Home and Fall Guy come from the card data (9.9.5a)."
 }
