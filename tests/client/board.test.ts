@@ -33,8 +33,10 @@ describe("product board", () => {
       deckCount: 20,
       deck: [{ title: "Diesel" }],
     };
+    // A seat's snapshot names the opponent's identity by card id, as
+    // the engine's player view does; only the spectator view adds a title.
     const corpOpponent = {
-      identity: "The Syndicate",
+      identityId: "id-c",
       handCount: 5,
       deckCount: 34,
       deck: [{ title: "Hedge Fund", defId: "hedge-fund" }],
@@ -44,6 +46,7 @@ describe("product board", () => {
       viewer: "runner",
       glossary: {
         "id-r": { title: "The Catalyst", type: "identity" },
+        "id-c": { title: "The Syndicate", type: "identity" },
         "grip-1": { title: "Sure Gamble", type: "event", text: "Gain 9." },
       },
       view: {
@@ -67,6 +70,7 @@ describe("product board", () => {
     assert.equal(board.hand.map((card) => card.title).join(","), "Sure Gamble");
     assert.equal(board.corp.deckCount, 34);
     assert.equal(board.corp.handCount, 5);
+    assert.equal(board.corp.identity.title, "The Syndicate");
     const rendered = JSON.stringify(board);
     assert.equal(rendered.includes("Hedge Fund"), false);
     assert.equal(rendered.includes("hedge-fund"), false);
