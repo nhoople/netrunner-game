@@ -4,28 +4,40 @@ name: PR body
 # .github/PULL_REQUEST_TEMPLATE.md. `n/a` or `none` with a reason counts as
 # filled; an empty heading or only the template's comment does not.
 # See https://github.com/nhoople/netrunner/blob/main/docs/how-we-work.md
+#
+# It reads the PR's body from the API when it runs, so re-running a failed
+# run after fixing the body checks the fixed body. The meta repo's
+# .claude/scripts/slice-check.mjs runs these same steps on a finished slice's PRs.
 
 on:
   # The base branch's copy of this file runs, not the PR's (pull_request
   # would run the PR's own copy, so a PR could skip the check by editing it;
   # TL-check-audit). Safe because the job checks out and runs no PR code: it
-  # reads only the PR body.
+  # reads only the PR body, from the API.
   pull_request_target:
     types: [opened, edited, reopened, synchronize]
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   pr-body:
     if: github.event.pull_request.user.type != 'Bot'
     runs-on: ubuntu-24.04
     steps:
-      - name: Check the Proof, Review, and Found, not fixed headings
+      # The body comes from the API, not the event: the event holds the body
+      # as it was when the run started, so re-running an old failed run
+      # checked the old text (TL-slice-check). Now a re-run checks today's.
+      - name: Read the PR's body as it is now
         env:
-          BODY: ${{ github.event.pull_request.body }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
         run: |
-          printf '%s\n' "$BODY" | tr -d '\r' | perl -0pe 's/<!--.*?-->//gs' > body.md
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.body // ""' > "$RUNNER_TEMP/body-raw.md"
+      - name: Check the Proof, Review, and Found, not fixed headings
+        run: |
+          tr -d '\r' < "$RUNNER_TEMP/body-raw.md" | perl -0pe 's/<!--.*?-->//gs' > body.md
           missing=()
           for heading in "Proof" "Review" "Found, not fixed"; do
             text=$(awk -v h="## $heading" '
