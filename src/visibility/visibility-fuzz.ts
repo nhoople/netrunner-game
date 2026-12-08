@@ -1138,14 +1138,31 @@ export interface FuzzRun {
   ms: number;
 }
 
+/**
+ * One line saying how far a run has got, for a person watching a long run
+ * (TL-run-checks): "game 40 of 75: startup seed 15, done at step 212, 0 leaks,
+ * 1830 s since start".
+ */
+export function progressLine(result: PlayResult, done: number, total: number, ms: number): string {
+  const leaks = `${result.leaks.length} leak${result.leaks.length === 1 ? "" : "s"}`;
+  return `game ${done} of ${total}: ${result.format} seed ${result.seed}, ${result.ended} at step ${result.steps}, ${leaks}, ${Math.round(ms / 1000)} s since start`;
+}
+
+/**
+ * Plays each format with each seed, in that order. `onResult`, if given, is
+ * called after each match with its result, how many have been played, how
+ * many there are in all, and the milliseconds since the run started.
+ */
 export async function runFuzz(
   formats: readonly FuzzFormat[],
   seeds: readonly number[],
   maxSteps: number,
+  onResult?: (result: PlayResult, done: number, total: number, ms: number) => void,
 ): Promise<FuzzRun> {
   const started = performance.now();
   const results: PlayResult[] = [];
   const leaks = new Map<string, LeakExample>();
+  const total = formats.length * seeds.length;
   for (const format of formats) {
     for (const seed of seeds) {
       const result = await playMatch(format, seed, maxSteps);
@@ -1154,6 +1171,7 @@ export async function runFuzz(
         const key = leakKey(leak);
         if (!leaks.has(key)) leaks.set(key, leak);
       }
+      onResult?.(result, results.length, total, performance.now() - started);
     }
   }
   return { results, leaks, ms: Math.round(performance.now() - started) };

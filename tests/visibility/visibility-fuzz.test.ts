@@ -18,6 +18,7 @@ import {
   checkSnapshot,
   hiddenFrom,
   leakKey,
+  progressLine,
   readBaseline,
   runFuzz,
   setupFor,
@@ -175,6 +176,17 @@ test("seeded matches leak nothing the baseline does not list, and the baseline o
   console.log(
     `visibility fuzz: ${run.results.length} matches, ${steps} steps, ${run.ms} ms, ${found.size} baselined leaks`,
   );
+});
+
+test("a fuzz run says how far it has got after each match: game 1 of 2, then game 2 of 2", async () => {
+  const lines: string[] = [];
+  const run = await runFuzz(["learn_to_play"], [1, 2], 5, (result, done, total, ms) =>
+    lines.push(progressLine(result, done, total, ms)),
+  );
+  assert.equal(lines.length, 2);
+  assert.match(lines[0]!, /^game 1 of 2: learn_to_play seed 1, \w+ at step \d+, \d+ leaks?, \d+ s since start$/);
+  assert.match(lines[1]!, /^game 2 of 2: learn_to_play seed 2, /);
+  assert.equal(run.results.length, 2);
 });
 
 test("each leak only the full weekly run finds is listed apart from the CI run's, with the reason it is there", () => {
