@@ -22,6 +22,7 @@ import {
   FUZZ_FORMATS,
   baselineFrom,
   leakKey,
+  progressLine,
   readBaseline,
   runFuzz,
   type Baseline,
@@ -44,7 +45,10 @@ const first = Number(arg("first") ?? 1);
 const seeds = writeBaseline ? CI_FUZZ.seeds : Array.from({ length: count }, (_, i) => first + i);
 const steps = writeBaseline ? CI_FUZZ.steps : Number(arg("steps") ?? 300);
 
-const run = await runFuzz(formats, seeds, steps);
+// How far the run has got, one line per match on stderr ("game 40 of 75").
+const run = await runFuzz(formats, seeds, steps, (result, done, total, ms) =>
+  console.error(progressLine(result, done, total, ms)),
+);
 
 if (writeBaseline) {
   const baseline = baselineFrom(run, { seeds: CI_FUZZ.seeds, steps: CI_FUZZ.steps, formats: CI_FUZZ.formats });
