@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.39",
+  "tag": "v1.148.40",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for CR audit slice Cut B4 (hosting, trash and moves): engine #1199, paired with cards v1.148.7 (unchanged). moveCard keeps removed-from-game cards there, unhosts on any move off a host, and ends effects on the previous object (4.9.5, 1.13.12, 1.12.1); hosting without installing goes through hostCard (1.13.2a); a departed host's hosted cards are trashed before priority (1.13.13, 10.3.3); every trash names its trasher (1.14.5a); Runner cards trashed together are one set (10.4.3); icebreaker mods name their icebreaker as the install destination (8.5.16b); Tao Salonga onto Awakening Center ends the encounter (6.2.7c); facedown hosted cards that are not installed keep a stable ref only for their controller (1.13.7d)."
+  "notes": "Maintenance release for CR audit slice Cut B5 (cut B cleanup of visibility, tests and known failures): engine #1201, paired with cards v1.148.7 (unchanged). Revealing no longer turns a card faceup (1.21.3a, 1.21.6); zone and hosted order follow refs (10.2.2a, 1.13.7d); seatRefs takes pastEpochs, so the host names which epochs resolve (10.2.2b); a choice over hidden hand cards shows the other seat one hidden entry, and grip and HQ choices ask whenever the hand holds a card (10.2.2a, 10.2.2b, 10.2.3a); Charlatan's bypass ends with its encounter (6.9.3a); Direct Access shuffles from the play area and Boomerang from the heap (1.12.1, 10.1.5); a run event finishes only on the Runner's turn (8.6.7g)."
 }

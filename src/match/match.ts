@@ -295,13 +295,6 @@ export function findMatchByToken(token: string): { match: Match; role: ViewerRol
   return undefined;
 }
 
-/**
- * How many actions back a seat's refs for cards it cannot track (a deck, the
- * other seat's hand) still resolve when it sends an intent (engine
- * `seatRefs`).
- */
-const RECENT_REFS = { recentActions: 3 } as const;
-
 export class Match {
   readonly id: string;
   readonly tokens: { corp: string; runner: string; spectator: string; log: string; debug: string };
@@ -319,6 +312,8 @@ export class Match {
   private readonly log: GameLogEntry[] = [];
   private chatSeq = 0;
   private readonly appliedIntentIds = new Set<string>();
+  /** The `viewEpoch` of the last snapshot each seat was given (`intentRefs`). */
+  private readonly sentEpoch: Partial<Record<Seat, number>> = {};
   private shownAccess: ShownAccess | null = null;
   private lastApplyMs: number | null = null;
   /** How long the last seat snapshot's `queryLegality` took; the debug token reads it. */
@@ -426,9 +421,10 @@ export class Match {
       if (this.appliedIntentIds.has(intentId)) return this.snapshot(reply);
       this.assertPlaying();
       // The seat names cards by the refs its snapshot gave it (CR 1.12.1,
-      // 10.2.2a); the engine and the applied-intent log use engine ids. A
-      // snapshot taken just before the other seat acted still resolves.
-      const intent = fromSeatRefs(submitted, seatRefs(this.state, seat, RECENT_REFS));
+      // 10.2.2a); the engine and the applied-intent log use engine ids. The
+      // refs of the last snapshot built for this seat still resolve however
+      // many actions the other seat took since (`intentRefs`).
+      const intent = fromSeatRefs(submitted, this.intentRefs(seat));
       const legal = queryLegality(this.state).legal.find(
         (entry) => entry.actor === seat && sameIntent(entry.action, intent),
       );
@@ -494,7 +490,9 @@ export class Match {
         ...(!privatePick && spectatorsNotAsked && !shown ? { notForSpectators: true as const } : {}),
         publicSummary: privatePick
           ? `${seatLabel(seat)}${shown}`
-          : `${seatLabel(seat)}: ${hiddenPick ?? describeIntent(this.state, legal.action, "spectator", offeredOn)}${shown}`,
+          : // A spectator whose own view hid the count reads the same line
+            // for every pick, whatever the other seat was shown (CR 10.2.2b).
+            `${seatLabel(seat)}: ${legal.action.type === "choose_option" && countCollapsed(offeredOn, "spectator") ? "Choose a hidden card" : (hiddenPick ?? describeIntent(this.state, legal.action, "spectator", offeredOn))}${shown}`,
         ...(privatePick || hiddenPick
           ? {}
           : {
@@ -624,7 +622,21 @@ export class Match {
 
   /** Card refs from `seat`'s snapshot, turned back into engine ids. */
   resolveRefs<T>(value: T, seat: Seat): T {
-    return fromSeatRefs(value, seatRefs(this.state, seat, RECENT_REFS));
+    return fromSeatRefs(value, this.intentRefs(seat));
+  }
+
+  /**
+   * How an intent from `seat` names its cards: by the refs of the current
+   * state, or by those of the last snapshot this match gave that seat, so an
+   * intent built just before the other seat acted still resolves. Refs a
+   * seat cannot track change every action (engine `seatRefs`); only the
+   * epoch of its latest snapshot resolves, never an older one it has newer
+   * refs for, so whether an intent is accepted cannot tell the seat that
+   * two refs it holds name the same card (CR 10.2.2b).
+   */
+  private intentRefs(seat: Seat) {
+    const sent = this.sentEpoch[seat];
+    return seatRefs(this.state, seat, sent === undefined ? {} : { pastEpochs: [sent] });
   }
 
   snapshotForToken(token: string): SeatSnapshot {
@@ -714,9 +726,10 @@ export class Match {
     this.note();
   }
 
-  private snapshot(role: ViewerRole): SeatSnapshot {
+  private snapshot(role: ViewerRole, sent = true): SeatSnapshot {
     if (role === "debug") return this.debugSnapshot();
     if (role === "log") return this.logSnapshot();
+    if (sent && role !== "spectator") this.sentEpoch[role] = this.state.viewEpoch ?? 0;
     // What this role may not see, from the engine's one seat filter
     // (CR 1.21, 10.2). The view, the legal plays, the glossary and the log
     // all read it.
@@ -757,9 +770,9 @@ export class Match {
   /** Corp's view, Runner's view, and the internal board. Not a seat. */
   private debugSnapshot(): SeatSnapshot {
     // Only the debug token reads the engine's run times (`SeatSnapshot.timings`).
-    const corp = this.snapshot("corp");
+    const corp = this.snapshot("corp", false);
     const corpTimings: SeatTimings = { queryLegalityMs: this.lastQueryMs, applyIntentMs: this.lastApplyMs };
-    const runner = this.snapshot("runner");
+    const runner = this.snapshot("runner", false);
     const runnerTimings: SeatTimings = { queryLegalityMs: this.lastQueryMs, applyIntentMs: this.lastApplyMs };
     return {
       ...corp,
@@ -857,13 +870,27 @@ function hiddenChoiceLabel(state: GameState, seat: Seat, intent: Intent): string
   const index = state.pendingChoice?.options.findIndex((option) => option.id === intent.optionId) ?? -1;
   if (index < 0) return undefined;
   const other: Seat = seat === "corp" ? "runner" : "corp";
+  if (countCollapsed(state, other)) return "Choose a hidden card";
   const shown = getPublicView(state, other).pendingChoice?.options[index];
   if (!shown || !shown.id.startsWith("hidden:")) return undefined;
   return shown.label === "Hidden" ? "Choose a hidden card" : shown.label;
 }
 
+/**
+ * True when `viewer`'s view of the open choice has fewer options than the
+ * choice: the engine hid how many there are (`choiceCountHiddenFrom`), so
+ * every pick must read the same to that viewer, or which position was
+ * picked would tell how many hidden cards qualified (CR 10.2.2a, 10.2.2b).
+ */
+function countCollapsed(state: GameState, viewer: Seat | "spectator"): boolean {
+  const real = state.pendingChoice?.options.length ?? 0;
+  const shown = getPublicView(state, viewer).pendingChoice?.options.length ?? real;
+  return shown < real;
+}
+
 /** An option's label as `viewer`'s view shows it: a hidden one reads "Choose a hidden card". */
 function shownOptionLabel(state: GameState, viewer: Seat | "spectator", index: number): string | undefined {
+  if (countCollapsed(state, viewer)) return "Choose a hidden card";
   const shown = getPublicView(state, viewer).pendingChoice?.options[index];
   if (!shown) return undefined;
   return shown.id.startsWith("hidden:")

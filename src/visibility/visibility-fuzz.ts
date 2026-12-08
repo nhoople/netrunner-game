@@ -81,10 +81,16 @@
  * each side (ids, zones and what the viewer may see stay the same).
  * Everything the viewer may see is the same on both boards, so the two
  * snapshots must be the same. A difference is reported at its path, with the class of the cards traded.
- * The twin keeps the open choice as the engine made it, so this does not
- * test what the engine decided when the choice opened (how many options,
- * or whether it opened at all); facedown installed and Archives cards are
- * not traded, and the log page is not a viewer here.
+ * The twin keeps the open choice as the engine made it. What the engine
+ * decided when the choice opened (its options, how many, and whether the
+ * twin opens it too) is checked apart (`checkOpening`): when an intent opens
+ * a choice, the same intent is replayed on a twin of the board before it,
+ * and the board, legal plays and glossary each viewer is then shown must be
+ * the same on both. Not checked: an intent that opens no choice on the real
+ * board (so a choice only the twin would open), a pending ability or step
+ * a hidden card adds, the log, and a card the engine wrongly revealed (it is
+ * kept, not traded). Facedown installed and Archives cards are not traded,
+ * and the log page is not a viewer here.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -266,6 +272,8 @@ interface CheckContext {
   secretIds: Map<string, Hidden>;
   /** Title → hidden cards that carry it, when no copy is open now or before. */
   onlyHidden: Map<string, Hidden>;
+  /** Titles of cards open to the viewer now or before the intent. */
+  open: Set<string>;
   /** Titles revealed by this intent (CR 1.21.3). */
   revealed: Set<string>;
   /** Titles in the game's reveal record, which every player saw (CR 1.21.3). */
@@ -348,8 +356,21 @@ function checkString(ctx: CheckContext, text: string, path: string): void {
   }
   if (ctx.previous.has(pair)) return;
   for (const [title, hidden] of ctx.onlyHidden) {
-    if (mentions(text, title) && !inRevealRecord(ctx, path, text, title)) report(ctx, "title", hidden, path, text);
+    const unmasked = withoutLongerOpenTitles(ctx, text, title);
+    if (mentions(unmasked, title) && !inRevealRecord(ctx, path, text, title)) report(ctx, "title", hidden, path, text);
   }
+}
+
+/**
+ * `text` without the open titles that hold `title` as a word: "Flux
+ * Capacitor" (open) names no hidden "Capacitor".
+ */
+function withoutLongerOpenTitles(ctx: CheckContext, text: string, title: string): string {
+  let out = text;
+  for (const open of ctx.open) {
+    if (open !== title && mentions(open, title)) out = out.split(open).join(" ");
+  }
+  return out;
 }
 
 /**
@@ -385,6 +406,7 @@ export function checkSnapshot(
     hidden,
     secretIds,
     onlyHidden,
+    open: new Set([...open, ...(before?.open ?? [])]),
     revealed,
     recorded: new Set((state.reveals ?? []).flatMap((event) => event.cards.map((card) => card.title))),
     previous,
@@ -552,7 +574,11 @@ export class FollowWatch {
 
 // ---------------------------------------------------------------- decks
 
-export const FUZZ_FORMATS = ["learn_to_play", "startup"] as const;
+/**
+ * `featured` deals Standard decks built around `FEATURED_CARDS`, so the fuzz
+ * reaches cards random Startup decks seldom draw.
+ */
+export const FUZZ_FORMATS = ["learn_to_play", "startup", "featured"] as const;
 export type FuzzFormat = (typeof FUZZ_FORMATS)[number];
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -577,14 +603,24 @@ interface DefLike {
 const STARTER_IDENTITIES = new Set(["the-syndicate-profit-over-principle", "the-catalyst-convention-breaker"]);
 const NEUTRAL = new Set(["neutral-corp", "neutral-runner"]);
 
-let startupCards: DefLike[] | null = null;
-let startupMaxThrees = Infinity;
+/**
+ * Cards the `featured` format puts in its decks, 3 copies of each that fits
+ * the identity (or the identity itself), because random Startup decks seldom
+ * reach them: the cards cut B1 changed what a seat sees for (Hermes, Synapse
+ * Global, Conduit, IP Enforcement).
+ */
+const FEATURED_CARDS = ["synapse-global-faster-than-thought", "ip-enforcement", "hermes", "conduit"];
 
-/** The current Startup pool, less its bans (CR 1.4.8). */
-function startupPool(): DefLike[] {
-  if (startupCards) return startupCards;
+type PoolName = "startup" | "standard";
+
+const pools = new Map<PoolName, { cards: DefLike[]; maxThrees: number }>();
+
+/** The current pool of `name`, less its bans (CR 1.4.8). */
+function formatPool(name: PoolName): { cards: DefLike[]; maxThrees: number } {
+  const cached = pools.get(name);
+  if (cached) return cached;
   const format = readCards<{ snapshots: { cardPoolId: string; restrictionId?: string }[] }>(
-    "formats/formats/startup.json",
+    `formats/formats/${name}.json`,
   );
   const snapshot = format.snapshots.at(-1)!;
   const cardPool = readCards<{ waves: string[] }>(`formats/card-pools/${snapshot.cardPoolId}.json`);
@@ -592,7 +628,7 @@ function startupPool(): DefLike[] {
   const restriction = snapshot.restrictionId
     ? readCards<{ banned?: string[]; max3PointAgendas?: number }>(`formats/restrictions/${snapshot.restrictionId}.json`)
     : {};
-  startupMaxThrees = restriction.max3PointAgendas ?? Infinity;
+  const maxThrees = restriction.max3PointAgendas ?? Infinity;
   const banned = new Set(restriction.banned ?? []);
   const catalog = loadCardCatalog();
   const out: DefLike[] = [];
@@ -602,8 +638,9 @@ function startupPool(): DefLike[] {
       if (def && !banned.has(id)) out.push(def);
     }
   }
-  startupCards = out;
-  return out;
+  const built = { cards: out, maxThrees };
+  pools.set(name, built);
+  return built;
 }
 
 /**
@@ -614,12 +651,25 @@ function startupPool(): DefLike[] {
  * `reviewSubmittedDeck` charges influence for in-faction cards, so it is not
  * used here.
  */
-function startupDeck(side: Seat, random: () => number): { identityId: string; cards: string[] } {
-  const defs = startupPool().filter((def) => def.side === side);
+function startupDeck(
+  side: Seat,
+  random: () => number,
+  poolName: PoolName = "startup",
+  featured: readonly string[] = [],
+): { identityId: string; cards: string[] } {
+  const { cards: pool, maxThrees: startupMaxThrees } = formatPool(poolName);
+  const defs = pool.filter((def) => def.side === side);
   const identities = defs.filter((def) => def.type === "identity" && !STARTER_IDENTITIES.has(def.id));
   const pick = <T>(items: readonly T[]) => items[Math.floor(random() * items.length)]!;
+  // A featured card of this side picks the identity: itself, or one of its
+  // faction, so the card goes in without influence.
+  const feature = defs.filter((def) => featured.includes(def.id));
   for (let attempt = 0; attempt < 100; attempt++) {
-    const identity = pick(identities);
+    const lead = feature.length > 0 ? pick(feature) : undefined;
+    const identity =
+      lead?.type === "identity"
+        ? lead
+        : pick(lead ? identities.filter((def) => def.faction === lead.faction) : identities);
     const size = identity.minimumDeckSize ?? (side === "corp" ? 45 : 40);
     const usable = defs.filter(
       (def) => def.type !== "identity" && (def.faction === identity.faction || NEUTRAL.has(def.faction ?? "")),
@@ -636,6 +686,9 @@ function startupDeck(side: Seat, random: () => number): { identityId: string; ca
       cards.push(def.id);
       return true;
     };
+    for (const def of usable.filter((d) => feature.includes(d))) {
+      if (def.type !== "agenda") while (add(def));
+    }
     if (side === "corp") {
       const band = agendaPointBand(size);
       if (!band) continue;
@@ -659,8 +712,9 @@ function startupDeck(side: Seat, random: () => number): { identityId: string; ca
 export function setupFor(format: FuzzFormat, seed: number): () => GameState {
   if (format === "learn_to_play") return () => learnToPlaySetup(seed, "starter");
   const random = mulberry32(seed ^ 0x5eed);
-  const corp = startupDeck("corp", random);
-  const runner = startupDeck("runner", random);
+  const [pool, featured] = format === "featured" ? (["standard", FEATURED_CARDS] as const) : (["startup", []] as const);
+  const corp = startupDeck("corp", random, pool, featured);
+  const runner = startupDeck("runner", random, pool, featured);
   return setupForOpening({ seed, corp, runner });
 }
 
@@ -672,13 +726,17 @@ export function setupFor(format: FuzzFormat, seed: number): () => GameState {
  * along (CR 10.2.2a). Ids, zones and looks stay, so all the viewer may see
  * is the same. Null when no side has two different such cards to trade.
  */
-function twinFor(state: GameState, viewer: Viewer): { twin: GameState; cls: HiddenClass } | null {
+function twinFor(
+  state: GameState,
+  viewer: Viewer,
+  keep: ReadonlySet<string> = new Set(),
+): { twin: GameState; cls: HiddenClass } | null {
   const hidden = hiddenFrom(state, viewer);
   const twin = structuredClone(state) as GameState;
   let traded: HiddenClass | null = null;
   for (const side of ["corp", "runner"] as const) {
     const ids = Object.values(state.cards)
-      .filter((card) => card.side === side && hidden.get(card.id)?.idHidden)
+      .filter((card) => card.side === side && hidden.get(card.id)?.idHidden && !keep.has(card.id))
       .map((card) => card.id)
       .sort();
     const defs = ids.map((id) => state.cards[id]!.defId);
@@ -722,7 +780,11 @@ function firstDifference(a: unknown, b: unknown, path = ""): string | null {
 
 /** `match`'s snapshot for `viewer`, built from `state` instead of the match's own. Changes nothing. */
 function snapshotOn(match: Match, state: GameState, viewer: Viewer): SeatSnapshot {
-  const copy = Object.assign(Object.create(Object.getPrototypeOf(match) as object) as object, match, { state });
+  // Its own `sentEpoch`, so building this snapshot does not move the real match's (`intentRefs`).
+  const copy = Object.assign(Object.create(Object.getPrototypeOf(match) as object) as object, match, {
+    state,
+    sentEpoch: {},
+  });
   return (copy as Match).snapshotForRole(viewer);
 }
 
@@ -743,6 +805,58 @@ export function checkShape(
   const path = firstDifference(real, other);
   if (!path) return null;
   return { viewer, kind: "shape", cls: twin.cls, path, card: "(twin)", value: path };
+}
+
+/** What a viewer is shown of the board and the plays open to it; the log differs on a twin match, which has no history. */
+function shown(snapshot: SeatSnapshot): unknown {
+  return { view: snapshot.view, legal: snapshot.legal, glossary: snapshot.glossary };
+}
+
+/**
+ * Whether what the engine decided as `intent` opened a choice (its options,
+ * how many, or whether it opened) follows a card `viewer` may not see
+ * (CR 10.2.2a, 10.2.2b). `before` is the board before the intent and `after`
+ * the board it led to. The intent is replayed on a twin of `before` where
+ * the cards hidden from `viewer`, before and after, trade definitions
+ * (`twinFor`); the cards the intent names and every card `viewer` may see
+ * once it applied stay as they are. What `viewer` is shown must then be the
+ * same on both boards.
+ */
+async function checkOpening(
+  match: Match,
+  before: GameState,
+  after: GameState,
+  seat: Seat,
+  intent: Intent,
+  viewer: Viewer,
+): Promise<(Leak & { card: string; value: string }) | null> {
+  const named = JSON.stringify(fromSeatRefs(intent, seatRefs(before, seat)));
+  const seenAfter = hiddenFrom(after, viewer);
+  // The card being accessed is part of the action: the Runner sees it and
+  // plays on it (CR 7.1), so it is kept as it is, like a card the intent names.
+  const accessed = new Set([...runAccess(before), ...runAccess(after)]);
+  const keep = new Set(
+    Object.keys(before.cards).filter((id) => named.includes(id) || accessed.has(id) || !seenAfter.get(id)?.idHidden),
+  );
+  const twin = twinFor(before, viewer, keep);
+  if (!twin) return null;
+  const other = createMatch({ setup: () => twin.twin, scenario: true });
+  try {
+    try {
+      await other.submit(other.tokens[seat], "fuzz-twin", intent);
+    } catch (error) {
+      if (!(error instanceof MatchError)) throw error;
+      const path = "opening.(intent rejected on the twin)";
+      return { viewer, kind: "shape", cls: twin.cls, path, card: "(twin)", value: path };
+    }
+    const real = shown(snapshotOn(match, after, viewer));
+    const replayed = shown(other.snapshotForRole(viewer));
+    const path = firstDifference(real, replayed);
+    if (!path) return null;
+    return { viewer, kind: "shape", cls: twin.cls, path: `opening${path}`, card: "(twin)", value: path };
+  } finally {
+    forgetMatch(other.id);
+  }
 }
 
 // ---------------------------------------------------------------- playing
@@ -844,6 +958,7 @@ export class VisibilityWatch {
     step: number,
     allowed: Allowed,
     acted?: { seat: Seat; snapshot: SeatSnapshot },
+    openings: ReadonlyArray<Leak & { card: string; value: string }> = [],
   ): Record<Viewer, SeatSnapshot> {
     const state = rawState(this.match);
     const snaps = snapshots(this.match, acted);
@@ -869,7 +984,8 @@ export class VisibilityWatch {
       const choice = state.pendingChoice ? JSON.stringify(state.pendingChoice) : null;
       const shape = choice && choice !== this.shapeChecked[viewer] ? checkShape(this.match, state, viewer) : null;
       this.shapeChecked[viewer] = choice;
-      for (const leak of [...result.leaks, ...followed, ...(shape ? [shape] : [])]) {
+      const opening = openings.filter((leak) => leak.viewer === viewer);
+      for (const leak of [...result.leaks, ...followed, ...(shape ? [shape] : []), ...opening]) {
         const example = { ...leak, format: this.format, seed: this.seed, step };
         this.all.push(example);
         const key = leakKey(leak);
@@ -896,6 +1012,8 @@ export class VisibilityWatch {
     // Cards the Runner accessed during this intent stay open to them for
     // the breach (CR 7.3.1a); the run may end within the same intent.
     const accessed = [...runAccess(pre), ...(intent.type === "access_card" ? intentCardIds(match, seat, intent) : [])];
+    // The board before the intent, for the opening check (`checkOpening`).
+    const before = structuredClone(pre) as GameState;
     let acted: { seat: Seat; snapshot: SeatSnapshot } | undefined;
     let applied = true;
     try {
@@ -941,7 +1059,18 @@ export class VisibilityWatch {
     ) {
       allowed.runner.add(shown.card.title);
     }
-    this.check(step, allowed, acted);
+    const opened =
+      applied && driver === "seat" && state.pendingChoice
+        ? JSON.stringify(state.pendingChoice) !== JSON.stringify(before.pendingChoice)
+        : false;
+    const openings: Array<Leak & { card: string; value: string }> = [];
+    if (opened) {
+      for (const viewer of VIEWERS) {
+        const leak = await checkOpening(match, before, state, seat, intent, viewer);
+        if (leak) openings.push(leak);
+      }
+    }
+    this.check(step, allowed, acted, openings);
     return applied;
   }
 }

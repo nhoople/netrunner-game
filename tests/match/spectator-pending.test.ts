@@ -69,7 +69,9 @@ test("a spectator does not see what an option does, or a card in HQ it names (CR
   const spectator = (match.snapshotForRole("spectator") as Wire).view;
   const named = corp.pendingChoice?.options[1]?.label ?? "";
   assert.match(named, /^Trash /);
-  assert.equal(spectator.pendingChoice?.options.length, 2);
+  // One hidden entry: how many options there are would tell how many HQ
+  // cards qualify (CR 10.2.2b; engine v1.148.40).
+  assert.equal(spectator.pendingChoice?.options.length, 1);
   assert.ok(!wire.includes(named), "the spectator's snapshot names the card in HQ");
   assert.ok(!wire.includes("trash_card"), "the spectator's snapshot carries an option's effect");
 });

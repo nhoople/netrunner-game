@@ -22,7 +22,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { GameState } from "netrunner-engine";
+import { seatRefs, type GameState } from "netrunner-engine";
 import { createMatch, forgetMatch } from "../../src/match/match.js";
 import { checkScenario, scenarioSetup } from "../../src/setup/scenario.js";
 import {
@@ -348,6 +348,153 @@ test("Ayla's facedown set-aside cards stay hidden, also when one moves to the gr
   await finish(name, w);
 });
 
+// ------------------------------------------------- trashed cards set aside or shuffled away
+
+test("Skorpios sets aside the grip cards meat damage trashes, faceup, and the Corp removes one from the game (CR 4.8.6, CR 10.2.2a)", async () => {
+  const name = "skorpios-set-aside";
+  const w = watch(
+    scenarioSetup(
+      scenario({
+        turn: "corp",
+        start: "action",
+        turnNumber: 3,
+        corp: {
+          identity: "skorpios-defense-systems-persuasive-power",
+          clicks: 3,
+          credits: 10,
+          hand: ["scorched-earth"],
+          deck: CORP_DECK,
+        },
+        runner: {
+          identity: CATALYST,
+          credits: 5,
+          tags: 1,
+          hand: ["sure-gamble", "jailbreak", "cleaver", "vrcation", "creative-commission"],
+          deck: ["diesel", "diesel", "diesel", "diesel", "diesel"],
+        },
+      }),
+      53,
+    ),
+    53,
+  );
+  const grip = ["Sure Gamble", "Jailbreak", "Cleaver", "VRcation", "Creative Commission"];
+  for (const title of grip) absentFrom(w, title, ["corp", "spectator"], "hand"); // CR 10.2.2a
+  await pick(w, /Play Scorched Earth/);
+  while (!w.state.pendingChoice?.options.some((o) => o.id.startsWith("skorpios-rfg:"))) {
+    await pick(w, /^Pass|^Continue|^Done/);
+  }
+  // Meat damage trashes at random (CR 10.4.2a): four of the five are set
+  // aside faceup in a public zone (CR 4.8.6, 4.1.4), the fifth stays hidden.
+  const aside = (w.state.runner.setAside ?? []).map((id) => w.state.cards[id]!.title);
+  assert.equal(aside.length, 4);
+  for (const title of grip.filter((t) => !aside.includes(t))) {
+    absentFrom(w, title, ["corp", "spectator"], "hand"); // CR 10.2.2a
+  }
+  await pick(w, new RegExp(`Remove ${aside[0]} from the game`));
+  assert.equal(card(w, aside[0]!).zone, "removed-from-game");
+  for (const title of aside.slice(1)) assert.equal(card(w, title).zone, "runner:heap");
+  await finish(name, w);
+});
+
+test("Marilyn Campaign trashed from a remote is shuffled into R&D, and no seat can follow it there (CR 4.1.5, CR 10.2.2b)", async () => {
+  const name = "marilyn-rd";
+  const base = scenarioSetup(
+    scenario({
+      turn: "runner",
+      start: "action",
+      turnNumber: 2,
+      corp: {
+        identity: SYNDICATE,
+        hand: ["hedge-fund"],
+        deck: CORP_DECK,
+        installed: [{ card: "marilyn-campaign", server: "remote-1", slot: "root", rezzed: true }],
+      },
+      runner: { identity: CATALYST, clicks: 4, credits: 10, hand: ["sure-gamble"], deck: RUNNER_DECK },
+    }),
+    59,
+  );
+  // Rezzing loads 8 credits (a scenario places it rezzed without the rez).
+  const setup = () => {
+    const state = base();
+    for (const c of Object.values(state.cards)) if (c.title === "Marilyn Campaign") c.hostedCredits = 8;
+    return state;
+  };
+  const w = watch(setup, 59);
+  await pick(w, /^Run remote 1/);
+  while (!w.state.pendingChoice?.options.some((o) => o.id.startsWith("marilyn-rd:"))) {
+    await pick(w, /^Pay 3.*trash|^Trash Marilyn|^Access|^Pass|^Continue/);
+  }
+  await pick(w, /Shuffle Marilyn Campaign into R&D/);
+  assert.equal(card(w, "Marilyn Campaign").zone, "corp:rd");
+  // A step later, the card in R&D is still one no seat may follow: the
+  // oracle checks its refs. The log keeps the Corp's choice, which every
+  // seat saw made on a faceup card (CR 10.2.3a); the board names it nowhere.
+  await pick(w, /^Gain 1 credit/);
+  for (const viewer of ["runner", "spectator"] as const) {
+    assert.deepEqual(titlePaths(w.state, w.snaps[viewer].view, "Marilyn Campaign"), [], viewer); // CR 4.1.5
+  }
+  await finish(name, w);
+});
+
+// ------------------------------------------------- choices about grip cards
+
+test("Bazaar offers the second copy of a mod once per icebreaker, and only the Runner reads the offer (CR 8.5.16b, CR 10.2.2a)", async () => {
+  const name = "bazaar-mod-per-icebreaker";
+  const w = watch(
+    scenarioSetup(
+      scenario({
+        turn: "runner",
+        start: "action",
+        turnNumber: 2,
+        corp: { identity: SYNDICATE, hand: ["hedge-fund"], deck: CORP_DECK },
+        runner: {
+          identity: CATALYST,
+          clicks: 4,
+          credits: 10,
+          hand: ["the-personal-touch", "the-personal-touch"],
+          deck: RUNNER_DECK,
+          installed: [{ card: "bazaar" }, { card: "corroder" }, { card: "gordian-blade" }],
+        },
+      }),
+      61,
+    ),
+    61,
+  );
+  // The install's label does not name the host, so pick by the intent's.
+  const corroder = seatRefs(w.state, "runner").byId.get(card(w, "Corroder").id);
+  const install = w.snaps.runner.legal.find((e) => JSON.stringify(e.intent).includes(`"${corroder}"`));
+  assert.ok(install, "an install of The Personal Touch on Corroder");
+  assert.equal(await w.submit("runner", install.intent), true);
+  type Choice = { chooser?: string; options?: Array<{ label: string }> } | null | undefined;
+  const offer = (viewer: Viewer) =>
+    ((w.snaps[viewer].view as { pendingChoice?: Choice }).pendingChoice?.options ?? []).map((o) => o.label);
+  // The Runner picks the icebreaker for the copy as it is installed (CR
+  // 8.5.16b): one option per icebreaker, and one to decline.
+  const runner = offer("runner");
+  assert.ok(
+    runner.some((label) => /Corroder/.test(label)),
+    runner.join(" | "),
+  );
+  assert.ok(
+    runner.some((label) => /Gordian Blade/.test(label)),
+    runner.join(" | "),
+  );
+  // The copy is still in the grip: the Corp and a spectator do not learn it
+  // is there, nor which icebreakers it could go on (CR 10.2.2a).
+  for (const viewer of ["corp", "spectator"] as const) {
+    const labels = offer(viewer);
+    assert.ok(labels.length > 0, `${viewer} sees a choice open`);
+    for (const label of labels) assert.doesNotMatch(label, /Personal Touch|Corroder|Gordian/, `${viewer}: ${label}`);
+  }
+  await pick(w, /Gordian Blade/);
+  const copies = Object.values(w.state.cards).filter((c) => c.title === "The Personal Touch");
+  assert.deepEqual(copies.map((c) => (c.hostId ? w.state.cards[c.hostId]!.title : c.zone)).sort(), [
+    "Corroder",
+    "Gordian Blade",
+  ]);
+  await finish(name, w);
+});
+
 // ------------------------------------------------- grip reveals
 
 test("Touch-ups reveals the grip to both players at that step only (Startup; CR 1.21.3, CR 1.21.6)", async () => {
@@ -373,6 +520,10 @@ test("Touch-ups reveals the grip to both players at that step only (Startup; CR 
     53,
   );
   await pick(w, /Play Touch-ups/);
+  // The advancement counter goes on a card the Corp chooses, asked even with
+  // one candidate when a facedown card is among them (engine v1.148.40, row
+  // 651; CR 10.2.2b).
+  await pick(w, /Touch-ups: Place on Offworld Office/);
   await pick(w, /Touch-ups: Choose event/);
   assert.ok(
     (w.state.reveals ?? []).some((event) => event.cards.some((c) => c.title === "Cleaver")),
