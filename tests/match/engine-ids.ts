@@ -37,7 +37,7 @@ export function inEngineIds<T>(match: Match, role: SeatRole, value: T): T {
   const seen = new Map([...refs.byRef].filter(([, id]) => !secret.has(id)));
   const legal = sent.legal.map((entry, i) => ({
     ...read.legal![i],
-    intent: fromSeatRefs(entry.intent, { byId: refs.byId, byRef: seen }),
+    intent: fromSeatRefs(entry.intent, { ...refs, byRef: seen }),
   }));
   return { ...all, legal } as T;
 }

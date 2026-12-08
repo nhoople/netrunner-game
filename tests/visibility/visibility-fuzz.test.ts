@@ -84,6 +84,23 @@ test("the checker finds planted ids and linked titles, and skips open copies", (
   assert.deepEqual(sameTitle, []);
 });
 
+test("a hidden title inside a longer open title is not a leak (Capacitor in Flux Capacitor)", () => {
+  const { state } = plantedState();
+  const hidden = state.cards[state.corp.deck[0]!]!;
+  const open = Object.values(state.cards).find((card) => card.side === "runner" && card.type === "identity")!;
+  // An open card whose title holds the hidden card's title as a word, as the
+  // Runner's Flux Capacitor holds the Corp's Capacitor.
+  open.title = `Flux ${hidden.title}`;
+  const inside = { view: { note: `Install ${open.title}` } } as unknown as SeatSnapshot;
+  assert.deepEqual(checkSnapshot("corp", state, inside, null, none, new Set()).leaks, []);
+  const runner = checkSnapshot("runner", state, inside, null, none, new Set()).leaks;
+  assert.deepEqual(runner, []);
+  // The hidden title on its own still is.
+  const alone = { view: { note: `Install ${hidden.title}` } } as unknown as SeatSnapshot;
+  const found = checkSnapshot("runner", state, alone, null, none, new Set()).leaks.map(leakKey);
+  assert.ok(found.includes("runner title deck view.note"), found.join("\n"));
+});
+
 test("the sweep covers legal anchors and targets (product UI U0)", () => {
   const { state, facedown, handId } = plantedState();
   const snapshot = {
