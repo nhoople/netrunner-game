@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.40",
+  "tag": "v1.148.41",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for CR audit slice Cut B5 (cut B cleanup of visibility, tests and known failures): engine #1201, paired with cards v1.148.7 (unchanged). Revealing no longer turns a card faceup (1.21.3a, 1.21.6); zone and hosted order follow refs (10.2.2a, 1.13.7d); seatRefs takes pastEpochs, so the host names which epochs resolve (10.2.2b); a choice over hidden hand cards shows the other seat one hidden entry, and grip and HQ choices ask whenever the hand holds a card (10.2.2a, 10.2.2b, 10.2.3a); Charlatan's bypass ends with its encounter (6.9.3a); Direct Access shuffles from the play area and Boomerang from the heap (1.12.1, 10.1.5); a run event finishes only on the Runner's turn (8.6.7g)."
+  "notes": "Maintenance release from the end-of-session sync (engine #1209), paired with cards v1.148.7 (unchanged). No rules or wire changes: it drops 17 test-only engine exports (#1206) and adds the wrong-side invariant that debug and test runs check (#1205)."
 }
