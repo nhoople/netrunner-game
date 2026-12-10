@@ -85,7 +85,7 @@ jobs:
           pattern: fuzz-*
           path: ${{ runner.temp }}/chunks
       - name: Judge the nine jobs as one full run
-        run: npm run fuzz:visibility -- --merge "$RUNNER_TEMP/chunks"
+        run: npm run fuzz:visibility -- --merge "$RUNNER_TEMP/chunks" --summary "$GITHUB_STEP_SUMMARY"
 
   report:
     needs: [fuzz, merge]

@@ -17,6 +17,9 @@ export interface ChunkResult {
   ended: "done" | "budget" | "no_legal_action" | "crash";
   detail?: string;
   leaks: number;
+  /** Titles of the cards it installed, and rezzed (PlayResult). */
+  installed: string[];
+  rezzed: string[];
 }
 
 /** What `--json` writes. */
@@ -79,4 +82,36 @@ export function readChunks(dir: string): Chunk[] {
   const files = readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".json"));
   if (files.length === 0) throw new Error(`no chunk files in ${dir}`);
   return files.map((name) => JSON.parse(readFileSync(join(dir, name), "utf8")) as Chunk);
+}
+
+/** The cards a run installed and rezzed, each title once, sorted, per format and in all. */
+export interface CardsSeen {
+  installed: string[];
+  rezzed: string[];
+}
+
+export function cardsSeen(results: readonly Pick<ChunkResult, "installed" | "rezzed">[]): CardsSeen {
+  // A chunk file written before the lists existed has neither.
+  const installed = new Set(results.flatMap((r) => r.installed ?? []));
+  const rezzed = new Set(results.flatMap((r) => r.rezzed ?? []));
+  return { installed: [...installed].sort(), rezzed: [...rezzed].sort() };
+}
+
+/** The fuzz summary's cards section, as Markdown: how many cards each format installed and rezzed, then the lists. */
+export function cardsSummary(results: readonly ChunkResult[]): string {
+  const lines = [
+    "## Cards the fuzz installed (or hosted) and rezzed",
+    "",
+    "| Format | Installed or hosted | Rezzed |",
+    "|---|---|---|",
+  ];
+  for (const format of FUZZ_FORMATS) {
+    const seen = cardsSeen(results.filter((r) => r.format === format));
+    if (seen.installed.length > 0) lines.push(`| ${format} | ${seen.installed.length} | ${seen.rezzed.length} |`);
+  }
+  const all = cardsSeen(results);
+  lines.push(`| all | ${all.installed.length} | ${all.rezzed.length} |`, "");
+  lines.push(`Installed or hosted (${all.installed.length}): ${all.installed.join(", ")}`, "");
+  lines.push(`Rezzed (${all.rezzed.length}): ${all.rezzed.join(", ")}`, "");
+  return `${lines.join("\n")}\n`;
 }
