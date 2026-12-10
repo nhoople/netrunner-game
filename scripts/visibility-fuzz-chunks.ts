@@ -91,21 +91,27 @@ export interface CardsSeen {
 }
 
 export function cardsSeen(results: readonly Pick<ChunkResult, "installed" | "rezzed">[]): CardsSeen {
-  const installed = new Set(results.flatMap((r) => r.installed));
-  const rezzed = new Set(results.flatMap((r) => r.rezzed));
+  // A chunk file written before the lists existed has neither.
+  const installed = new Set(results.flatMap((r) => r.installed ?? []));
+  const rezzed = new Set(results.flatMap((r) => r.rezzed ?? []));
   return { installed: [...installed].sort(), rezzed: [...rezzed].sort() };
 }
 
 /** The fuzz summary's cards section, as Markdown: how many cards each format installed and rezzed, then the lists. */
 export function cardsSummary(results: readonly ChunkResult[]): string {
-  const lines = ["## Cards the fuzz installed and rezzed", "", "| Format | Installed | Rezzed |", "|---|---|---|"];
+  const lines = [
+    "## Cards the fuzz installed (or hosted) and rezzed",
+    "",
+    "| Format | Installed or hosted | Rezzed |",
+    "|---|---|---|",
+  ];
   for (const format of FUZZ_FORMATS) {
     const seen = cardsSeen(results.filter((r) => r.format === format));
     if (seen.installed.length > 0) lines.push(`| ${format} | ${seen.installed.length} | ${seen.rezzed.length} |`);
   }
   const all = cardsSeen(results);
   lines.push(`| all | ${all.installed.length} | ${all.rezzed.length} |`, "");
-  lines.push(`Installed (${all.installed.length}): ${all.installed.join(", ")}`, "");
+  lines.push(`Installed or hosted (${all.installed.length}): ${all.installed.join(", ")}`, "");
   lines.push(`Rezzed (${all.rezzed.length}): ${all.rezzed.join(", ")}`, "");
   return `${lines.join("\n")}\n`;
 }

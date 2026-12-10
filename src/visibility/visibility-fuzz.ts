@@ -869,7 +869,11 @@ export interface PlayResult {
   ended: "done" | "budget" | "no_legal_action" | "crash";
   detail?: string;
   leaks: LeakExample[];
-  /** Titles of the cards installed at some point in the match, sorted (TL-test-speed). */
+  /**
+   * Titles of the cards installed, or hosted on a card, at the start of some
+   * step of the match, sorted (TL-test-speed). A card that comes and goes
+   * within one step is not seen.
+   */
   installed: string[];
   /** Titles of the Corp cards rezzed at some point in the match, sorted. */
   rezzed: string[];

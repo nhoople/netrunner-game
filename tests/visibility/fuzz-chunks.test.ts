@@ -83,6 +83,11 @@ test("the cards summary lists each title the matches installed and rezzed once, 
   assert.match(summary, /^\| featured \| 3 \| 0 \|$/m);
   assert.doesNotMatch(summary, /^\| learn_to_play /m, "a format the run did not play has no row");
   assert.match(summary, /^\| all \| 4 \| 1 \|$/m);
-  assert.match(summary, /^Installed \(4\): Card 1, Card 2, Card 3, Hedge Fund$/m);
+  assert.match(summary, /^Installed or hosted \(4\): Card 1, Card 2, Card 3, Hedge Fund$/m);
   assert.match(summary, /^Rezzed \(1\): Card 1$/m);
+});
+
+test("a chunk file written before the card lists existed merges with none", () => {
+  const old = { format: "startup" as const, seed: 9, steps: 1, rejected: 0, ended: "done" as const, leaks: 0 };
+  assert.deepEqual(cardsSeen([old as never]), { installed: [], rezzed: [] });
 });
