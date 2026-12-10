@@ -1,0 +1,60 @@
+/**
+ * The full visibility fuzz's parallel CI jobs read back as one run
+ * (`scripts/visibility-fuzz-chunks.ts`, TL-test-speed).
+ */
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { mergeChunks, missingFrom, readChunks, type Chunk } from "../../scripts/visibility-fuzz-chunks.js";
+import type { FuzzFormat, LeakExample } from "../../src/visibility/visibility-fuzz.js";
+
+function leak(format: FuzzFormat, seed: number, path: string): LeakExample {
+  return { viewer: "runner", kind: "id", cls: "hand", path, format, seed, step: 3, card: "x", value: "y" };
+}
+
+function chunk(format: FuzzFormat, seeds: number[], leaks: LeakExample[] = [], steps = 300): Chunk {
+  const results = seeds.map((seed) => ({ format, seed, steps: 10, rejected: 0, ended: "done" as const, leaks: 0 }));
+  return { steps, results, leaks, ms: seeds.length * 1000 };
+}
+
+test("merged chunks are the matches and leaks of one run, in the order one run plays them", () => {
+  const merged = mergeChunks([
+    chunk("featured", [1, 2], [leak("featured", 1, "view.a")]),
+    chunk("startup", [3], [leak("startup", 3, "view.a"), leak("startup", 3, "view.b")]),
+    chunk("learn_to_play", [2, 1], [leak("learn_to_play", 2, "view.b")]),
+  ]);
+  assert.deepEqual(
+    merged.results.map((r) => `${r.format}#${r.seed}`),
+    ["learn_to_play#1", "learn_to_play#2", "startup#3", "featured#1", "featured#2"],
+  );
+  // One run would have found view.a first in startup, before featured.
+  assert.deepEqual(
+    [...merged.leaks].map(([key, found]) => `${key} ${found.format}#${found.seed}`),
+    ["runner id hand view.b learn_to_play#2", "runner id hand view.a startup#3"],
+  );
+  assert.equal(merged.ms, 2000, "the jobs run side by side");
+});
+
+test("a merge refuses chunks that played a match twice", () => {
+  assert.throws(() => mergeChunks([chunk("startup", [1, 2]), chunk("startup", [2, 3])]), /startup#2 was played by two/);
+});
+
+test("missingFrom names the matches no chunk played and a chunk with another step budget", () => {
+  const formats: FuzzFormat[] = ["learn_to_play", "startup"];
+  assert.deepEqual(missingFrom([chunk("learn_to_play", [1, 2]), chunk("startup", [1, 2])], formats, [1, 2], 300), []);
+  assert.deepEqual(missingFrom([chunk("learn_to_play", [1, 2]), chunk("startup", [1], [], 80)], formats, [1, 2], 300), [
+    "a chunk played 80 steps",
+    "startup#2 not played",
+  ]);
+});
+
+test("readChunks reads every job's file from the downloaded artifact folders", () => {
+  const dir = mkdtempSync(join(tmpdir(), "fuzz-chunks-"));
+  mkdirSync(join(dir, "fuzz-startup-1"));
+  writeFileSync(join(dir, "fuzz-startup-1", "chunk.json"), JSON.stringify(chunk("startup", [1])));
+  writeFileSync(join(dir, "notes.txt"), "not a chunk");
+  assert.deepEqual(readChunks(dir), [chunk("startup", [1])]);
+  assert.throws(() => readChunks(mkdtempSync(join(tmpdir(), "fuzz-empty-"))), /no chunk files/);
+});
