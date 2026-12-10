@@ -869,6 +869,21 @@ export interface PlayResult {
   ended: "done" | "budget" | "no_legal_action" | "crash";
   detail?: string;
   leaks: LeakExample[];
+  /** Titles of the cards installed at some point in the match, sorted (TL-test-speed). */
+  installed: string[];
+  /** Titles of the Corp cards rezzed at some point in the match, sorted. */
+  rezzed: string[];
+}
+
+/** Adds the titles of the cards in a server, the rig or hosted on a card in `state`, and of the Corp cards among them that are rezzed. */
+function noteCards(state: GameState, installed: Set<string>, rezzed: Set<string>): void {
+  for (const card of Object.values(state.cards)) {
+    if (card.type === "identity") continue;
+    const zone = String(card.zone);
+    if (!(zone.startsWith("server:") || zone.startsWith("hosted:") || zone === "runner:installed")) continue;
+    installed.add(card.title);
+    if (card.side === "corp" && card.rezzed) rezzed.add(card.title);
+  }
 }
 
 /** The engine state behind the snapshots. Test-only reach into a private field. */
@@ -1092,9 +1107,12 @@ export async function playMatch(
   let ended: PlayResult["ended"] = "budget";
   let detail: string | undefined;
   let watch: VisibilityWatch | undefined;
+  const installed = new Set<string>();
+  const rezzed = new Set<string>();
   try {
     watch = new VisibilityWatch(match, format, seed);
     while (watch.steps < maxSteps) {
+      noteCards(watch.state, installed, rezzed);
       if (match.result().done) {
         ended = "done";
         break;
@@ -1118,6 +1136,7 @@ export async function playMatch(
     ended = "crash";
     detail = error instanceof Error ? `${error.message}` : String(error);
   } finally {
+    if (watch) noteCards(watch.state, installed, rezzed);
     forgetMatch(match.id);
   }
   return {
@@ -1128,6 +1147,8 @@ export async function playMatch(
     ended,
     ...(detail ? { detail } : {}),
     leaks: watch?.leaks ?? [],
+    installed: [...installed].sort(),
+    rezzed: [...rezzed].sort(),
   };
 }
 

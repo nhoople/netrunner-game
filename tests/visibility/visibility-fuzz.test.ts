@@ -24,6 +24,7 @@ import {
   leakKey,
   progressLine,
   readBaseline,
+  playMatch,
   runFuzz,
   setupFor,
 } from "../../src/visibility/visibility-fuzz.js";
@@ -179,6 +180,15 @@ test("a fuzz run says how far it has got after each match: game 1 of 2, then gam
   assert.match(lines[0]!, /^game 1 of 2: learn_to_play seed 1, \w+ at step \d+, \d+ leaks?, \d+ s since start$/);
   assert.match(lines[1]!, /^game 2 of 2: learn_to_play seed 2, /);
   assert.equal(run.results.length, 2);
+});
+
+test("a fuzz match lists the cards it installed and rezzed, each once, sorted (TL-test-speed)", async () => {
+  const result = await playMatch("learn_to_play", 1, 150);
+  assert.ok(result.installed.length > 0, "150 random steps install something");
+  assert.ok(result.rezzed.length > 0, "and rez something");
+  assert.deepEqual(result.installed, [...new Set(result.installed)].sort());
+  assert.deepEqual(result.rezzed, [...new Set(result.rezzed)].sort());
+  for (const title of result.rezzed) assert.ok(result.installed.includes(title), `${title} was rezzed, so installed`);
 });
 
 test("each leak only the full weekly run finds is listed apart from the CI run's, with the reason it is there", () => {

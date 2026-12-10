@@ -7,7 +7,14 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { mergeChunks, missingFrom, readChunks, type Chunk } from "../../scripts/visibility-fuzz-chunks.js";
+import {
+  cardsSeen,
+  cardsSummary,
+  mergeChunks,
+  missingFrom,
+  readChunks,
+  type Chunk,
+} from "../../scripts/visibility-fuzz-chunks.js";
 import type { FuzzFormat, LeakExample } from "../../src/visibility/visibility-fuzz.js";
 
 function leak(format: FuzzFormat, seed: number, path: string): LeakExample {
@@ -15,7 +22,16 @@ function leak(format: FuzzFormat, seed: number, path: string): LeakExample {
 }
 
 function chunk(format: FuzzFormat, seeds: number[], leaks: LeakExample[] = [], steps = 300): Chunk {
-  const results = seeds.map((seed) => ({ format, seed, steps: 10, rejected: 0, ended: "done" as const, leaks: 0 }));
+  const results = seeds.map((seed) => ({
+    format,
+    seed,
+    steps: 10,
+    rejected: 0,
+    ended: "done" as const,
+    leaks: 0,
+    installed: [`Card ${seed}`, "Hedge Fund"],
+    rezzed: seed === 1 ? ["Card 1"] : [],
+  }));
   return { steps, results, leaks, ms: seeds.length * 1000 };
 }
 
@@ -57,4 +73,16 @@ test("readChunks reads every job's file from the downloaded artifact folders", (
   writeFileSync(join(dir, "notes.txt"), "not a chunk");
   assert.deepEqual(readChunks(dir), [chunk("startup", [1])]);
   assert.throws(() => readChunks(mkdtempSync(join(tmpdir(), "fuzz-empty-"))), /no chunk files/);
+});
+
+test("the cards summary lists each title the matches installed and rezzed once, by format and in all", () => {
+  const { results } = mergeChunks([chunk("startup", [1, 2]), chunk("featured", [2, 3])]);
+  assert.deepEqual(cardsSeen(results), { installed: ["Card 1", "Card 2", "Card 3", "Hedge Fund"], rezzed: ["Card 1"] });
+  const summary = cardsSummary(results);
+  assert.match(summary, /^\| startup \| 3 \| 1 \|$/m);
+  assert.match(summary, /^\| featured \| 3 \| 0 \|$/m);
+  assert.doesNotMatch(summary, /^\| learn_to_play /m, "a format the run did not play has no row");
+  assert.match(summary, /^\| all \| 4 \| 1 \|$/m);
+  assert.match(summary, /^Installed \(4\): Card 1, Card 2, Card 3, Hedge Fund$/m);
+  assert.match(summary, /^Rezzed \(1\): Card 1$/m);
 });

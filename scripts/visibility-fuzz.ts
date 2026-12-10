@@ -4,6 +4,7 @@
  *   npm run fuzz:visibility -- [--seeds N] [--first S] [--steps N] [--format learn_to_play|startup|featured] [--json out.json]
  *   npm run fuzz:visibility -- --write-baseline   # rewrite tests/baselines/visibility-leaks.json from the CI run
  *   npm run fuzz:visibility -- --merge <dir>      # judge the --json files of CI's parallel jobs as one run
+ *   ... --summary FILE                            # also append the cards it installed and rezzed, as Markdown
  *
  * Prints each leak key once, with the first match it was seen in, and marks
  * the ones the baseline does not list. Exits 1 when it finds a leak the
@@ -16,7 +17,7 @@
  * one format and a run of seeds each, then `--merge` reads their `--json`
  * files back as one default run (`visibility-fuzz-chunks.ts`).
  */
-import { writeFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
   BASELINE_PATH,
@@ -32,7 +33,7 @@ import {
   type FuzzFormat,
   type Leak,
 } from "../src/visibility/visibility-fuzz.js";
-import { mergeChunks, missingFrom, readChunks } from "./visibility-fuzz-chunks.js";
+import { cardsSeen, cardsSummary, mergeChunks, missingFrom, readChunks } from "./visibility-fuzz-chunks.js";
 
 /** Keys only this run finds, kept apart from the CI run's `leaks`, each with its reason. */
 type FullRunBaseline = Baseline & { fullRun?: (Leak & { note: string })[] };
@@ -99,6 +100,14 @@ for (const result of run.results) {
   if (result.ended === "crash")
     console.log(`  crash ${result.format} seed ${result.seed} step ${result.steps}: ${result.detail}`);
 }
+const results = run.results.map(({ leaks, ...rest }) => ({
+  ...rest,
+  leaks: typeof leaks === "number" ? leaks : leaks.length,
+}));
+const seen = cardsSeen(results);
+console.log(`${seen.installed.length} cards installed, ${seen.rezzed.length} rezzed (--summary lists them)`);
+const summary = arg("summary");
+if (summary) appendFileSync(summary, cardsSummary(results));
 let unknown = 0;
 for (const [key, leak] of [...run.leaks].sort(([a], [b]) => a.localeCompare(b))) {
   const fresh = !known.has(key);
@@ -116,10 +125,7 @@ if (out) {
     JSON.stringify(
       {
         steps,
-        results: run.results.map(({ leaks, ...rest }) => ({
-          ...rest,
-          leaks: typeof leaks === "number" ? leaks : leaks.length,
-        })),
+        results,
         leaks: [...run.leaks.values()],
         ms: run.ms,
       },
