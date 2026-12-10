@@ -2,9 +2,12 @@ name: Visibility fuzz
 
 # The full visibility fuzz (`npm run fuzz:visibility`: 25 seeds × 300 steps in
 # each fuzz format), weekly and by hand. CI's `npm test` runs only the small
-# CI_FUZZ sample. The script exits 1 on a leak the baseline
-# (tests/baselines/visibility-leaks.json) does not list. On a failure, the
-# `report` job opens an issue, or comments on the one already open.
+# CI_FUZZ sample. The 75 matches play in nine parallel jobs, one format and a
+# run of seeds each (TL-test-speed: one job took 11-18 minutes); the `merge`
+# job reads their files back as one run and exits 1 on a leak the baseline
+# (tests/baselines/visibility-leaks.json) does not list, or a `fullRun` entry
+# no longer found. On a failure, the `report` job opens an issue, or comments
+# on the one already open.
 
 on:
   schedule:
@@ -15,8 +18,52 @@ permissions: {}
 
 jobs:
   fuzz:
+    name: fuzz ${{ matrix.format }} from seed ${{ matrix.first }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        format: [learn_to_play, startup, featured]
+        # Seeds 1-25, the script's default, in three runs.
+        first: [1, 10, 18]
+        include:
+          - { first: 1, seeds: 9 }
+          - { first: 10, seeds: 8 }
+          - { first: 18, seeds: 8 }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: ".node-version"
+          cache: npm
+      - name: Fetch pinned engine
+        run: npm run fetch-engine
+      - name: Install
+        run: npm ci
+      - name: Build pinned engine
+        run: npm run build:engine
+      - name: Fetch pinned cards and rules
+        run: npm run fetch-data
+      - name: Visibility fuzz, ${{ matrix.format }}, ${{ matrix.seeds }} seeds from ${{ matrix.first }}
+        run: >-
+          npm run fuzz:visibility --
+          --format ${{ matrix.format }} --first ${{ matrix.first }} --seeds ${{ matrix.seeds }}
+          --json "$RUNNER_TEMP/chunk.json"
+      - uses: actions/upload-artifact@v7
+        if: ${{ always() }}
+        with:
+          name: fuzz-${{ matrix.format }}-${{ matrix.first }}
+          path: ${{ runner.temp }}/chunk.json
+          if-no-files-found: error
+
+  merge:
+    needs: fuzz
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -33,11 +80,15 @@ jobs:
         run: npm run build:engine
       - name: Fetch pinned cards and rules
         run: npm run fetch-data
-      - name: Full visibility fuzz
-        run: npm run fuzz:visibility
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: fuzz-*
+          path: ${{ runner.temp }}/chunks
+      - name: Judge the nine jobs as one full run
+        run: npm run fuzz:visibility -- --merge "$RUNNER_TEMP/chunks"
 
   report:
-    needs: fuzz
+    needs: [fuzz, merge]
     if: ${{ failure() }}
     runs-on: ubuntu-24.04
     permissions:

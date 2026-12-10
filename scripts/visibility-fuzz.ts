@@ -3,6 +3,7 @@
  *
  *   npm run fuzz:visibility -- [--seeds N] [--first S] [--steps N] [--format learn_to_play|startup|featured] [--json out.json]
  *   npm run fuzz:visibility -- --write-baseline   # rewrite tests/baselines/visibility-leaks.json from the CI run
+ *   npm run fuzz:visibility -- --merge <dir>      # judge the --json files of CI's parallel jobs as one run
  *
  * Prints each leak key once, with the first match it was seen in, and marks
  * the ones the baseline does not list. Exits 1 when it finds a leak the
@@ -11,7 +12,9 @@
  * with a note saying why it is listed. That list only shrinks too: a run with
  * the default seeds, steps and formats exits 1 when one of its keys no longer
  * turns up, so a fixed entry is removed. The weekly workflow
- * (.github/workflows/visibility-fuzz.yml) runs this script.
+ * (.github/workflows/visibility-fuzz.yml) runs this script in parallel jobs,
+ * one format and a run of seeds each, then `--merge` reads their `--json`
+ * files back as one default run (`visibility-fuzz-chunks.ts`).
  */
 import { writeFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
@@ -29,6 +32,7 @@ import {
   type FuzzFormat,
   type Leak,
 } from "../src/visibility/visibility-fuzz.js";
+import { mergeChunks, missingFrom, readChunks } from "./visibility-fuzz-chunks.js";
 
 /** Keys only this run finds, kept apart from the CI run's `leaks`, each with its reason. */
 type FullRunBaseline = Baseline & { fullRun?: (Leak & { note: string })[] };
@@ -39,19 +43,28 @@ function arg(name: string): string | undefined {
 }
 
 const writeBaseline = process.argv.includes("--write-baseline");
+const mergeDir = arg("merge");
 const formats = writeBaseline ? CI_FUZZ.formats : arg("format") ? [arg("format") as FuzzFormat] : [...FUZZ_FORMATS];
 const count = Number(arg("seeds") ?? 25);
 const first = Number(arg("first") ?? 1);
 const seeds = writeBaseline ? CI_FUZZ.seeds : Array.from({ length: count }, (_, i) => first + i);
 const steps = writeBaseline ? CI_FUZZ.steps : Number(arg("steps") ?? 300);
 
+// The parallel jobs' files, which must together be the default run.
+const chunks = mergeDir === undefined ? undefined : readChunks(mergeDir);
+const missing = chunks ? missingFrom(chunks, formats, seeds, steps) : [];
+if (missing.length > 0) throw new Error(`the chunks in ${mergeDir} are not the default run: ${missing.join(", ")}`);
+if (chunks && writeBaseline) throw new Error("--write-baseline plays the CI run itself; it does not take --merge");
 // How far the run has got, one line per match on stderr ("game 40 of 75").
-const run = await runFuzz(formats, seeds, steps, (result, done, total, ms) =>
-  console.error(progressLine(result, done, total, ms)),
-);
+const played = chunks
+  ? undefined
+  : await runFuzz(formats, seeds, steps, (result, done, total, ms) =>
+      console.error(progressLine(result, done, total, ms)),
+    );
+const run = played ?? mergeChunks(chunks!);
 
-if (writeBaseline) {
-  const baseline = baselineFrom(run, { seeds: CI_FUZZ.seeds, steps: CI_FUZZ.steps, formats: CI_FUZZ.formats });
+if (played && writeBaseline) {
+  const baseline = baselineFrom(played, { seeds: CI_FUZZ.seeds, steps: CI_FUZZ.steps, formats: CI_FUZZ.formats });
   // The scenario tests and the full run own their entries; keep them.
   let kept: FullRunBaseline | undefined;
   try {
@@ -102,8 +115,13 @@ if (out) {
     out,
     JSON.stringify(
       {
-        results: run.results.map(({ leaks, ...rest }) => ({ ...rest, leaks: leaks.length })),
+        steps,
+        results: run.results.map(({ leaks, ...rest }) => ({
+          ...rest,
+          leaks: typeof leaks === "number" ? leaks : leaks.length,
+        })),
         leaks: [...run.leaks.values()],
+        ms: run.ms,
       },
       null,
       2,
@@ -112,6 +130,7 @@ if (out) {
 }
 // The `fullRun` entries were found with the defaults; only a default run can
 // tell that one is gone.
+// A merge is one: it stopped above unless its chunks were the default run.
 const defaultRun = !writeBaseline && ["seeds", "first", "steps", "format"].every((name) => arg(name) === undefined);
 const gone = defaultRun ? fullRunKeys.filter((key) => !run.leaks.has(key)) : [];
 for (const key of gone) console.log(`GONE ${key}: in the baseline's fullRun but no longer found; remove it`);

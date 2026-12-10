@@ -2,13 +2,17 @@
  * Visibility fuzz (CR audit tool 1.7). See `visibility-fuzz.ts` for the
  * oracle, the hidden classes with their CR rules, and how titles are matched.
  *
+ * The seeded CI run itself is in `ci-fuzz.ts`, one test file per format.
  * The baseline `tests/baselines/visibility-leaks.json` only shrinks: a leak it
  * does not list fails, and so does a listed leak this run no longer finds.
  * After fixing a leak, drop its entry (or rerun
  * `npm run fuzz:visibility -- --write-baseline` and check the diff only removes).
  */
 import assert from "node:assert/strict";
+import { readdirSync } from "node:fs";
+import { dirname } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import type { GameState } from "netrunner-engine";
 import type { SeatSnapshot } from "../../src/match/match.js";
 import { createMatch } from "../../src/match/match.js";
@@ -148,34 +152,22 @@ test("the shape check finds a snapshot that follows the cards in HQ, for the sea
   assert.equal(checkShape(match, state, "corp"), null, "the Corp may see HQ, so the field tells it nothing new");
 });
 
-test("seeded matches leak nothing the baseline does not list, and the baseline only shrinks", async () => {
+test("the CI run has one test file per format, and the baseline was recorded with it", () => {
   const baseline = readBaseline();
   assert.deepEqual(
     { seeds: baseline.seeds, steps: baseline.steps, formats: baseline.formats },
     { seeds: CI_FUZZ.seeds, steps: CI_FUZZ.steps, formats: CI_FUZZ.formats },
     "the baseline was recorded with a different CI run",
   );
-  const run = await runFuzz(CI_FUZZ.formats, CI_FUZZ.seeds, CI_FUZZ.steps);
-  const crashes = run.results.filter((result) => result.ended === "crash");
-  assert.deepEqual(
-    crashes.map((r) => `${r.format}#${r.seed}@${r.steps}: ${r.detail}`),
-    [],
-  );
-  const found = new Set(run.leaks.keys());
-  const recorded = new Set(baseline.leaks.map(leakKey));
-  const added = [...found]
-    .filter((key) => !recorded.has(key))
-    .map((key) => {
-      const leak = run.leaks.get(key)!;
-      return `${key} (${leak.format}#${leak.seed}@${leak.step} ${leak.card}: ${JSON.stringify(leak.value)})`;
-    });
-  const gone = [...recorded].filter((key) => !found.has(key));
-  assert.deepEqual(added, [], "new visibility leaks");
-  assert.deepEqual(gone, [], "fixed leaks still in tests/baselines/visibility-leaks.json: remove them");
-  const steps = run.results.reduce((sum, result) => sum + result.steps, 0);
-  console.log(
-    `visibility fuzz: ${run.results.length} matches, ${steps} steps, ${run.ms} ms, ${found.size} baselined leaks`,
-  );
+  // `ci-fuzz.ts` plays each format in its own file, so `node --test` runs them
+  // in parallel; a format with no file would go unchecked.
+  const files = readdirSync(dirname(fileURLToPath(import.meta.url)))
+    .map((name) => /^visibility-fuzz-(.+)\.test\.ts$/.exec(name)?.[1])
+    .filter((name) => name !== undefined)
+    .sort();
+  assert.deepEqual(files, CI_FUZZ.formats.map((format) => format.replaceAll("_", "-")).sort());
+  // Each listed leak is checked in the format of its example.
+  for (const leak of baseline.leaks) assert.ok(CI_FUZZ.formats.includes(leak.example.format), leakKey(leak));
 });
 
 test("a fuzz run says how far it has got after each match: game 1 of 2, then game 2 of 2", async () => {
