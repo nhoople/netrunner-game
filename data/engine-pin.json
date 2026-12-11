@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.43",
+  "tag": "v1.148.44",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for FX-access-leak (engine #1225, release #1226), paired with cards v1.148.7 (unchanged). The spectator no longer sees the Corp's choice or step 11.6_1 when the Runner accesses a facedown Ganked! or Snare! in a remote, and The Foundry's search option reads the same whether R&D holds a copy (CR 7.1.2, 8.7.1a, 10.2.2a). No wire changes; a seat a choice is hidden from sees access.midAccess for access.cardAccessed."
+  "notes": "Maintenance release for FX-swap-reveal (engine #1227, release #1228), paired with cards v1.148.7 (unchanged). Toshiyuki Sakai's and Mitra Aman's choices always open for the Corp, with only the decline when nothing can swap; a deva's swap always asks the Runner, and the option count stays hidden while the grip is hidden; RNG Key reveals the card it accesses to every seat (CR 1.21.3, 9.6.9, 10.2.2a, 10.2.2b). No wire changes."
 }
