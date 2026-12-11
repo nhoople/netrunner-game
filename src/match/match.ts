@@ -20,6 +20,7 @@ import {
   queryLegality,
   seatPayload,
   seatRefs,
+  STEPS,
   toSeatRefs,
   type GameEvent,
   type GameState,
@@ -756,7 +757,11 @@ export class Match {
       logPosition: readableEntries(this.log, role).length,
       chat: rooms.flatMap((room) => this.chat.history(this.id, room)).sort((a, b) => a.seq - b.seq),
       result: this.result(),
-      timing: timingWire(legality),
+      // Each role is shown the step its own view is at, not the engine's
+      // true step, so a hidden access stop reads as a plain one to a viewer
+      // the choice is hidden from (CR 7.1.2, 10.2.2a, 10.2.2b). The two seats'
+      // views are at the true step today.
+      timing: shownTimingWire(legality, (view as { timingKey: string }).timingKey),
       glossary: glossary(this.state, hidden),
       ...(this.scenario ? { scenario: true as const } : {}),
       ...(this.shownAccess && mayLookAtAccess(this.shownAccess, role) ? { access: this.shownAccess.card } : {}),
@@ -799,13 +804,16 @@ export class Match {
   /** The log page sees the shared record and the open timing step, not either hand. */
   private logSnapshot(): SeatSnapshot {
     const legality = queryLegality(this.state);
+    // The log page is shown the step a spectator's view is at, so a hidden
+    // access stop reads as a plain one (CR 7.1.2, 10.2.2a, 10.2.2b).
+    const timingKey = getPublicView(this.state, "spectator").timingKey;
     // It names no card today; it goes through the same filter as a
     // spectator's, so it never can (CR 10.2.3a).
     return seatPayload(this.state, "spectator", {
       v: PROTOCOL_VERSION,
       viewer: "log",
       view: {
-        timingKey: this.state.timingKey,
+        timingKey,
         turnNumber: this.state.turnNumber,
         activeSide: this.state.activeSide,
       },
@@ -814,7 +822,7 @@ export class Match {
       logPosition: readableEntries(this.log, "log").length,
       chat: [],
       result: this.result(),
-      timing: timingWire(legality),
+      timing: shownTimingWire(legality, timingKey),
       glossary: {},
       ...(this.scenario ? { scenario: true as const } : {}),
     } as SeatSnapshot);
@@ -1142,6 +1150,18 @@ export function timingWire(legality: ReturnType<typeof queryLegality>): TimingWi
     priority: legality.priority,
     activeSide: legality.activeSide,
   };
+}
+
+/**
+ * The step line for a viewer whose view shows a different step than the
+ * engine's true one: the step's number, id, label and kind come from that
+ * step. Priority is the same at both, so it stays as legality has it.
+ */
+function shownTimingWire(legality: ReturnType<typeof queryLegality>, timingKey: string): TimingWire {
+  const wire = timingWire(legality);
+  const step = STEPS[timingKey];
+  if (step === undefined || timingKey === legality.window.key) return wire;
+  return { ...wire, stepNumber: step.stepNumber, stepId: step.stepId, label: step.label, kind: step.kind };
 }
 
 function seatLabel(seat: ViewerRole | "host"): string {

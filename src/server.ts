@@ -31,12 +31,16 @@ const port = Number(process.env.PORT ?? 8787);
 
 loadDurableMatches(matchDir);
 
-const clients = new Set<{
+interface Client {
   socket: WebSocket;
   matchId: string;
   token: string;
   role: ViewerRole;
-}>();
+  /** The last snapshot sent to this client, as sent. */
+  lastSnapshot?: string;
+}
+
+const clients = new Set<Client>();
 
 function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -59,13 +63,26 @@ function send(socket: WebSocket, message: unknown): void {
   if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(message));
 }
 
+/**
+ * Sends a client its snapshot unless it is the one it was last sent. A seat
+ * or a spectator could otherwise count the frames and learn that a hidden
+ * choice was made, such as the Corp declining a facedown ambush (CR 10.2.2a,
+ * 10.2.2b). Every snapshot whose content changed is still sent.
+ */
+function sendSnapshot(client: Client, snapshot: object): void {
+  const message = JSON.stringify({ type: "snapshot", ...snapshot });
+  if (message === client.lastSnapshot) return;
+  if (client.socket.readyState !== client.socket.OPEN) return;
+  client.lastSnapshot = message;
+  client.socket.send(message);
+}
+
 function broadcastSnapshot(matchId: string): void {
   for (const client of clients) {
     if (client.matchId !== matchId) continue;
     const found = findMatchByToken(client.token);
     if (!found) continue;
-    const snapshot = found.match.snapshotForToken(client.token);
-    send(client.socket, { type: "snapshot", ...snapshot });
+    sendSnapshot(client, found.match.snapshotForToken(client.token));
   }
 }
 
@@ -307,7 +324,7 @@ wss.on("connection", (socket, req) => {
     socket.close();
     return;
   }
-  const client = { socket, matchId: found.match.id, token, role: found.role };
+  const client: Client = { socket, matchId: found.match.id, token, role: found.role };
   clients.add(client);
   console.log(`joined ${found.match.id} ${found.role}`);
   send(socket, {
@@ -316,10 +333,7 @@ wss.on("connection", (socket, req) => {
     matchId: found.match.id,
     seat: found.role,
   });
-  send(socket, {
-    type: "snapshot",
-    ...found.match.snapshotForToken(token),
-  });
+  sendSnapshot(client, found.match.snapshotForToken(token));
 
   socket.on("message", (raw) => {
     void onMessage(client, raw.toString()).catch((err: unknown) => {
@@ -333,10 +347,7 @@ wss.on("connection", (socket, req) => {
   });
 });
 
-async function onMessage(
-  client: { socket: WebSocket; matchId: string; token: string; role: ViewerRole },
-  raw: string,
-): Promise<void> {
+async function onMessage(client: Client, raw: string): Promise<void> {
   const found = findMatchByToken(client.token);
   if (!found) throw new Error("Unknown seat");
   let message: {
