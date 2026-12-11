@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.42",
+  "tag": "v1.148.43",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for FX-look-leak (engine #1222, release #1223), paired with cards v1.148.7 (unchanged). While the Corp looks at R&D and chooses among the cards, the Runner and spectator see one hidden option whether or not any card qualifies (CR 10.2.2a). No wire changes."
+  "notes": "Maintenance release for FX-access-leak (engine #1225, release #1226), paired with cards v1.148.7 (unchanged). The spectator no longer sees the Corp's choice or step 11.6_1 when the Runner accesses a facedown Ganked! or Snare! in a remote, and The Foundry's search option reads the same whether R&D holds a copy (CR 7.1.2, 8.7.1a, 10.2.2a). No wire changes; a seat a choice is hidden from sees access.midAccess for access.cardAccessed."
 }
