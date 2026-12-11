@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.41",
+  "tag": "v1.148.42",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release from the end-of-session sync (engine #1209), paired with cards v1.148.7 (unchanged). No rules or wire changes: it drops 17 test-only engine exports (#1206) and adds the wrong-side invariant that debug and test runs check (#1205)."
+  "notes": "Maintenance release for FX-look-leak (engine #1222, release #1223), paired with cards v1.148.7 (unchanged). While the Corp looks at R&D and chooses among the cards, the Runner and spectator see one hidden option whether or not any card qualifies (CR 10.2.2a). No wire changes."
 }
