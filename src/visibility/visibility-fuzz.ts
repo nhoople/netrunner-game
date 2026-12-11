@@ -181,6 +181,16 @@ function seatHidden(state: GameState, seat: Seat, card: Card, grip: boolean, for
   // Public zones (CR 4.1.4): faceup cards are open to all (CR 1.21.1).
   if (card.rezzed || card.faceup) return null;
   if (card.zone === "removed-from-game") return null; // CR 4.9.6
+  // Set aside from R&D while the other player arranges it (Shiro,
+  // Cataloguer): no one else may see it, its owner included, and which card
+  // was placed when is secret, ids too (CR 8.3.3, 8.3.3a, 4.8.7).
+  if (
+    card.lookedBy !== undefined &&
+    card.lookedBy !== seat &&
+    (state.turn.rdLookedCards.includes(card.id) || state.turn.rdArrangePlaced.includes(card.id))
+  ) {
+    return { cls: "facedown_set_aside", idHidden: true, title };
+  }
   // A player may look at facedown cards they control (CR 1.21.2a).
   if (card.side === seat) return null;
   const zone = String(card.zone);
