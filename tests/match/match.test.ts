@@ -160,6 +160,33 @@ test("facedown set-aside groups stay distinct per effect (CR 4.8.7)", () => {
   }
 });
 
+test("the Corp does not see its R&D cards while the Runner arranges them, placed or not (CR 8.3.3a, Cataloguer)", () => {
+  let ids: string[] = [];
+  const match = createMatch({
+    setup: () => {
+      const state = learnToPlaySetup(SEED);
+      const [waiting, placed] = state.corp.deck.splice(0, 2) as [string, string];
+      ids = [waiting, placed];
+      for (const id of ids) {
+        state.cards[id]!.zone = "corp:set-aside";
+        state.cards[id]!.faceup = false;
+        state.cards[id]!.lookedBy = "runner";
+      }
+      state.corp.setAside = [...(state.corp.setAside ?? []), ...ids];
+      state.turn.rdLookedCards = [waiting];
+      state.turn.rdArrangePlaced = [placed];
+      state.turn.rdLooker = "runner";
+      return state;
+    },
+  });
+  const corp = engineSnapshot(match, "corp");
+  const json = JSON.stringify(corp);
+  for (const id of ids) assert.equal(json.includes(id), false, id);
+  const setAside = (corp.view as { setAside: Array<{ title: string | null }> }).setAside;
+  assert.equal(setAside.length, ids.length, "the Corp sees that two cards are set aside");
+  for (const card of setAside) assert.equal(card.title, null);
+});
+
 test("play area, set-aside, BP fund, and hosted cards are open on seat views (CR 4.6 / 4.8 / 10.6.2)", () => {
   let playAreaOpId = "";
   let setAsideId = "";

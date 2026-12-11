@@ -60,6 +60,29 @@ test("the oracle hides hands, decks and facedown cards by seat (CR 10.2.2a, CR 4
   assert.equal(hiddenFrom(state, "spectator").has(facedown), true, "but not to the spectator");
 });
 
+test("the oracle hides R&D cards set aside while the other seat arranges them, ids too (CR 8.3.3, 8.3.3a)", () => {
+  for (const looker of ["runner", "corp"] as const) {
+    const state = setupFor("learn_to_play", 7)();
+    const [waiting, placed] = state.corp.deck.splice(0, 2) as [string, string];
+    for (const id of [waiting, placed]) {
+      state.cards[id]!.zone = "corp:set-aside";
+      state.cards[id]!.faceup = false;
+      state.cards[id]!.lookedBy = looker;
+    }
+    state.corp.setAside = [...(state.corp.setAside ?? []), waiting, placed];
+    state.turn.rdLookedCards = [waiting];
+    state.turn.rdArrangePlaced = [placed];
+    const other = looker === "runner" ? "corp" : "runner";
+    for (const id of [waiting, placed]) {
+      // Cataloguer: the Runner arranges, and the Corp may not see its own
+      // cards. Shiro: the Corp arranges, and the Runner may not see them.
+      assert.equal(hiddenFrom(state, other).get(id)?.idHidden, true, `${looker} arranges: ${other} sees ${id}`);
+      assert.equal(hiddenFrom(state, "spectator").get(id)?.idHidden, true, `${looker} arranges: spectator sees ${id}`);
+      assert.equal(hiddenFrom(state, looker).has(id), false, `${looker} arranges: it looks at ${id}`);
+    }
+  }
+});
+
 test("the checker finds planted ids and linked titles, and skips open copies", () => {
   const { state, facedown, handId } = plantedState();
   const title = state.cards[facedown]!.title;
