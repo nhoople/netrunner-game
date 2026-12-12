@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.45",
+  "tag": "v1.148.46",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for FX-move-arrange (engine #1231, release #1232), paired with cards v1.148.7 (unchanged). Trick of Light and Hearts and Minds no longer tell the Runner how many cards could take the counters once a facedown card is tested, and offer every card the Corp can advance; cards set aside from R&D while the other player arranges them (Shiro, Cataloguer) are secret to that player, ids too (CR 1.2.4, 1.18.3, 8.3.3, 8.3.3a, 10.2.2a, 10.2.2b). No wire changes."
+  "notes": "Maintenance release for FX-advance-targets (engine #1233, release #1234), paired with cards v1.148.7 (unchanged). Corp choices that place or move advancement counters onto installed cards no longer tell the Runner how many cards could take them once a facedown card is tested, open even when none can, and offer installed agendas, which can always be advanced (CR 1.2.4, 1.18.3, 10.2.2a, 10.2.2b). No wire changes."
 }
