@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.46",
+  "tag": "v1.148.47",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for FX-advance-targets (engine #1233, release #1234), paired with cards v1.148.7 (unchanged). Corp choices that place or move advancement counters onto installed cards no longer tell the Runner how many cards could take them once a facedown card is tested, open even when none can, and offer installed agendas, which can always be advanced (CR 1.2.4, 1.18.3, 10.2.2a, 10.2.2b). No wire changes."
+  "notes": "Maintenance release for FX-mutation-leaks (engine #1240, release #1241), paired with cards v1.148.7 (unchanged). Eleven searches (Meeting of Minds, Djinn, Replicator, Planned Assault, Secure and Protect, Consulting Visit, Shannon Claire, Embedded Reporting, Executive Search Firm, Tyson Observatory, Let Them Dream) always ask, offer finding nothing and hide how many cards match, so the other seat learns nothing about the deck (CR 8.7.2e, 8.7.3, 10.2.2a). Raman Rai asks on every draw it could answer (CR 9.6.9); Open Forum fires once per mandatory draw (CR 9.6.6); Personality Profiles triggers on stack searches (CR 8.7.5). No new wire fields."
 }
