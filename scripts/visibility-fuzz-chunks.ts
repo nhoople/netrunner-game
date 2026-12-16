@@ -20,6 +20,8 @@ export interface ChunkResult {
   /** Titles of the cards it installed, and rezzed (PlayResult). */
   installed: string[];
   rezzed: string[];
+  /** Keys of the card abilities that resolved (PlayResult). */
+  fired: string[];
 }
 
 /** What `--json` writes. */
@@ -95,6 +97,25 @@ export function cardsSeen(results: readonly Pick<ChunkResult, "installed" | "rez
   const installed = new Set(results.flatMap((r) => r.installed ?? []));
   const rezzed = new Set(results.flatMap((r) => r.rezzed ?? []));
   return { installed: [...installed].sort(), rezzed: [...rezzed].sort() };
+}
+
+/** Each ability key a run fired once, sorted. */
+export function abilitiesFired(results: readonly Pick<ChunkResult, "fired">[]): string[] {
+  // A chunk file written before the list existed has none.
+  return [...new Set(results.flatMap((r) => r.fired ?? []))].sort();
+}
+
+/** The fuzz summary's abilities section, as Markdown: how many abilities each format fired, then the keys. */
+export function abilitiesSummary(results: readonly ChunkResult[]): string {
+  const lines = ["## Card abilities the fuzz fired", "", "| Format | Abilities fired |", "|---|---|"];
+  for (const format of FUZZ_FORMATS) {
+    const played = results.filter((r) => r.format === format);
+    if (played.length > 0) lines.push(`| ${format} | ${abilitiesFired(played).length} |`);
+  }
+  const all = abilitiesFired(results);
+  lines.push(`| all | ${all.length} |`, "");
+  lines.push(`Fired (${all.length}, \`card-id#n\` by the ability's index on the card): ${all.join(", ")}`, "");
+  return `${lines.join("\n")}\n`;
 }
 
 /** The fuzz summary's cards section, as Markdown: how many cards each format installed and rezzed, then the lists. */

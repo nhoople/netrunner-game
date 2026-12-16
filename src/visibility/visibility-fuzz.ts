@@ -105,6 +105,7 @@ import {
   instantiateCard,
   loadCardCatalog,
   seatRefs,
+  setAbilityFireSink,
   type GameState,
   type Intent,
 } from "netrunner-engine";
@@ -904,6 +905,13 @@ export interface PlayResult {
   installed: string[];
   /** Titles of the Corp cards rezzed at some point in the match, sorted. */
   rezzed: string[];
+  /**
+   * Keys (`card-id#n`) of the card abilities that resolved in the match,
+   * sorted, from the engine's ability fire recorder (TL-coverage). The
+   * host's trial applies and the twin matches of `checkOpening` are not
+   * counted.
+   */
+  fired: string[];
 }
 
 /** Adds the titles of the cards in a server, the rig or hosted on a card in `state`, and of the Corp cards among them that are rezzed. */
@@ -1112,7 +1120,15 @@ export class VisibilityWatch {
     const openings: Array<Leak & { card: string; value: string }> = [];
     if (opened) {
       for (const viewer of VIEWERS) {
-        const leak = await checkOpening(match, before, state, seat, intent, viewer);
+        // The twin match plays a position that is not this match's: its
+        // ability fires are not counted.
+        const recording = setAbilityFireSink(null);
+        let leak: Awaited<ReturnType<typeof checkOpening>>;
+        try {
+          leak = await checkOpening(match, before, state, seat, intent, viewer);
+        } finally {
+          setAbilityFireSink(recording);
+        }
         if (leak) openings.push(leak);
       }
     }
@@ -1140,6 +1156,8 @@ export async function playMatch(
   let watch: VisibilityWatch | undefined;
   const installed = new Set<string>();
   const rezzed = new Set<string>();
+  const fired = new Set<string>();
+  const outside = setAbilityFireSink((key) => fired.add(key));
   try {
     watch = new VisibilityWatch(match, format, seed);
     while (watch.steps < maxSteps) {
@@ -1167,6 +1185,7 @@ export async function playMatch(
     ended = "crash";
     detail = error instanceof Error ? `${error.message}` : String(error);
   } finally {
+    setAbilityFireSink(outside);
     if (watch) noteCards(watch.state, installed, rezzed);
     forgetMatch(match.id);
   }
@@ -1180,6 +1199,7 @@ export async function playMatch(
     leaks: watch?.leaks ?? [],
     installed: [...installed].sort(),
     rezzed: [...rezzed].sort(),
+    fired: [...fired].sort(),
   };
 }
 

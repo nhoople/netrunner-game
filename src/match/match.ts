@@ -6,6 +6,7 @@ import { randomBytes } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import {
   abilityCost,
+  abilityFirePaused,
   applyIntent,
   autoWalk,
   createGame,
@@ -1132,9 +1133,14 @@ export function settleEmptyWindows(state: GameState, trace?: Intent[], events?: 
   return current;
 }
 
-/** Candidates the engine will accept. Some listed installs cost more than the seat can pay. */
+/**
+ * Candidates the engine will accept. Some listed installs cost more than the
+ * seat can pay. The trial applies are no move of the match, so the engine's
+ * ability fire recorder, when the visibility fuzz opens one, does not count
+ * them.
+ */
 function playable(state: GameState, legality = queryLegality(state)) {
-  return legality.legal.filter((entry) => applyIntent(state, entry.action).ok);
+  return abilityFirePaused(() => legality.legal.filter((entry) => applyIntent(state, entry.action).ok));
 }
 
 export function citeWire(cites: readonly { number: string; id: string }[]): RuleCiteWire[] {

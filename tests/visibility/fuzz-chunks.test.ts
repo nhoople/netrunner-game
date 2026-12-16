@@ -8,6 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
+  abilitiesFired,
+  abilitiesSummary,
   cardsSeen,
   cardsSummary,
   mergeChunks,
@@ -31,6 +33,7 @@ function chunk(format: FuzzFormat, seeds: number[], leaks: LeakExample[] = [], s
     leaks: 0,
     installed: [`Card ${seed}`, "Hedge Fund"],
     rezzed: seed === 1 ? ["Card 1"] : [],
+    fired: [`card-${seed}#0`, "hedge-fund#0"],
   }));
   return { steps, results, leaks, ms: seeds.length * 1000 };
 }
@@ -90,4 +93,20 @@ test("the cards summary lists each title the matches installed and rezzed once, 
 test("a chunk file written before the card lists existed merges with none", () => {
   const old = { format: "startup" as const, seed: 9, steps: 1, rejected: 0, ended: "done" as const, leaks: 0 };
   assert.deepEqual(cardsSeen([old as never]), { installed: [], rezzed: [] });
+});
+
+test("the abilities summary lists each ability the matches fired once, by format and in all (TL-coverage)", () => {
+  const { results } = mergeChunks([chunk("startup", [1, 2]), chunk("featured", [2, 3])]);
+  assert.deepEqual(abilitiesFired(results), ["card-1#0", "card-2#0", "card-3#0", "hedge-fund#0"]);
+  const summary = abilitiesSummary(results);
+  assert.match(summary, /^\| startup \| 3 \|$/m);
+  assert.match(summary, /^\| featured \| 3 \|$/m);
+  assert.doesNotMatch(summary, /^\| learn_to_play /m, "a format the run did not play has no row");
+  assert.match(summary, /^\| all \| 4 \|$/m);
+  assert.match(summary, /^Fired \(4, .*\): card-1#0, card-2#0, card-3#0, hedge-fund#0$/m);
+});
+
+test("a chunk file written before the abilities list existed merges with none", () => {
+  const old = { format: "startup" as const, seed: 9, steps: 1, rejected: 0, ended: "done" as const, leaks: 0 };
+  assert.deepEqual(abilitiesFired([old as never]), []);
 });
