@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.47",
+  "tag": "v1.148.48",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for FX-mutation-leaks (engine #1240, release #1241), paired with cards v1.148.7 (unchanged). Eleven searches (Meeting of Minds, Djinn, Replicator, Planned Assault, Secure and Protect, Consulting Visit, Shannon Claire, Embedded Reporting, Executive Search Firm, Tyson Observatory, Let Them Dream) always ask, offer finding nothing and hide how many cards match, so the other seat learns nothing about the deck (CR 8.7.2e, 8.7.3, 10.2.2a). Raman Rai asks on every draw it could answer (CR 9.6.9); Open Forum fires once per mandatory draw (CR 9.6.6); Personality Profiles triggers on stack searches (CR 8.7.5). No new wire fields."
+  "notes": "Maintenance release for FX-archives-choice-leaks (engine #1251, release #1252), paired with cards v1.148.7 (unchanged). Nine Corp choices fed by facedown Archives cards (Nanisivik Grid, Regenesis, Plutus, Bryan Stinson, Attitude Adjustment, Clone Suffrage Movement, Drudge Work) open whenever a candidate is hidden, hide their option count and offer \"none\" when no card fits, so the other seats learn nothing about those cards (CR 4.4.6c, 10.2.2a, 10.2.2b). Queen's Gambit names an unrezzed card by where it is (CR 10.2.2a). No new wire fields; these choices use the existing optionCountHidden."
 }
