@@ -96,6 +96,10 @@ test("the oracle opens a must-reveal card for the whole access in R&D, and no ot
   // open to every viewer while accessed, with no `revealing` flag left.
   accessed.mustRevealWhenAccessedFromRd = true;
   for (const viewer of ["corp", "runner", "spectator"] as const) assert.equal(hiddenFrom(state, viewer).has(id), false);
+  // Ending the run ends the access, and the reveal with it (CR 6.1.4a).
+  state.run = { accessingCardId: id, accessedCardIds: [id], endedTheRun: true } as unknown as GameState["run"];
+  assert.equal(hiddenFrom(state, "corp").get(id)?.cls, "deck");
+  assert.equal(hiddenFrom(state, "spectator").get(id)?.cls, "deck");
   // Once the Runner accesses another card, it is a hidden R&D card again.
   state.run = { accessingCardId: state.corp.deck[1]!, accessedCardIds: [id] } as unknown as GameState["run"];
   assert.equal(hiddenFrom(state, "corp").get(id)?.cls, "deck");

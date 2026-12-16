@@ -465,14 +465,14 @@ test("Behold! accessed in R&D stays revealed to both players for the whole acces
   for (const viewer of ["corp", "runner", "spectator"] as const) {
     assert.ok(titlePaths(w.state, w.snaps[viewer], "Behold!").length > 0, `${viewer} sees Behold! (CR 1.21.7)`);
   }
-  // After the access it is a card in R&D again: the board names it nowhere
+  // After the access it is a card in R&D again: the snapshot names it nowhere
   // (CR 4.1.5). The log and the reveal record keep what every seat saw while
   // it was revealed (CR 1.21.3).
   while (w.state.run) await pick(w, /^Finish access|^Done|^Continue|^Pass/);
   assert.equal(card(w, "Behold!").zone, "corp:rd");
   for (const viewer of ["corp", "runner", "spectator"] as const) {
-    const board = titlePaths(w.state, w.snaps[viewer].view, "Behold!").filter(
-      (hit) => !hit.path.startsWith("reveals[]"),
+    const board = titlePaths(w.state, w.snaps[viewer], "Behold!").filter(
+      (hit) => !hit.path.startsWith("log") && !hit.path.startsWith("view.reveals[]"),
     );
     assert.deepEqual(board, [], viewer);
   }
