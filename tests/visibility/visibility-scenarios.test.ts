@@ -436,6 +436,49 @@ test("Marilyn Campaign trashed from a remote is shuffled into R&D, and no seat c
   await finish(name, w);
 });
 
+test("Behold! accessed in R&D stays revealed to both players for the whole access, after its tags ability resolves (CR 1.21.7, CR 10.2.3a)", async () => {
+  const name = "behold-rd-access";
+  const w = watch(
+    scenarioSetup(
+      scenario({
+        turn: "runner",
+        start: "action",
+        turnNumber: 2,
+        corp: { identity: SYNDICATE, credits: 10, hand: ["hedge-fund"], deck: ["behold", ...CORP_DECK] },
+        runner: { identity: CATALYST, clicks: 4, credits: 5, hand: ["sure-gamble"], deck: RUNNER_DECK },
+      }),
+      59,
+    ),
+    59,
+  );
+  await pick(w, /^Run R&D/);
+  while (w.state.run?.accessingCardId !== card(w, "Behold!").id) await pick(w, /Breach R&D|^Access|^Pass|^Continue/);
+  // "While the Runner is accessing this asset in R&D, they must reveal it":
+  // the Corp pays 4 for 2 tags, and that ability finishes while the access
+  // goes on. The card stays revealed (CR 1.21.7): every seat may name it,
+  // which the oracle checked after each intent above and checks here.
+  await pick(w, /Behold!.*(Pay|pay)/);
+  const behold = card(w, "Behold!");
+  assert.equal(behold.zone, "corp:rd");
+  assert.equal(w.state.run?.accessingCardId, behold.id, "the access goes on");
+  assert.ok(!behold.revealing, "the ability that recorded the reveal has finished");
+  for (const viewer of ["corp", "runner", "spectator"] as const) {
+    assert.ok(titlePaths(w.state, w.snaps[viewer], "Behold!").length > 0, `${viewer} sees Behold! (CR 1.21.7)`);
+  }
+  // After the access it is a card in R&D again: the board names it nowhere
+  // (CR 4.1.5). The log and the reveal record keep what every seat saw while
+  // it was revealed (CR 1.21.3).
+  while (w.state.run) await pick(w, /^Finish access|^Done|^Continue|^Pass/);
+  assert.equal(card(w, "Behold!").zone, "corp:rd");
+  for (const viewer of ["corp", "runner", "spectator"] as const) {
+    const board = titlePaths(w.state, w.snaps[viewer].view, "Behold!").filter(
+      (hit) => !hit.path.startsWith("reveals[]"),
+    );
+    assert.deepEqual(board, [], viewer);
+  }
+  await finish(name, w);
+});
+
 // ------------------------------------------------- choices about grip cards
 
 test("Bazaar offers the second copy of a mod once per icebreaker, and only the Runner reads the offer (CR 8.5.16b, CR 10.2.2a)", async () => {

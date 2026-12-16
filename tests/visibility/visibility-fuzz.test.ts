@@ -83,6 +83,25 @@ test("the oracle hides R&D cards set aside while the other seat arranges them, i
   }
 });
 
+test("the oracle opens a must-reveal card for the whole access in R&D, and no other R&D card (CR 1.21.7, CR 7.1.2)", () => {
+  const state = setupFor("learn_to_play", 7)();
+  const id = state.corp.deck[0]!;
+  const accessed = state.cards[id]!;
+  state.run = { accessingCardId: id, accessedCardIds: [id] } as unknown as GameState["run"];
+  // An ordinary card accessed in R&D: the Runner looks at it, no one else does.
+  assert.equal(hiddenFrom(state, "runner").has(id), false);
+  assert.equal(hiddenFrom(state, "corp").get(id)?.cls, "deck");
+  assert.equal(hiddenFrom(state, "spectator").get(id)?.cls, "deck");
+  // "While the Runner is accessing this card in R&D, they must reveal it":
+  // open to every viewer while accessed, with no `revealing` flag left.
+  accessed.mustRevealWhenAccessedFromRd = true;
+  for (const viewer of ["corp", "runner", "spectator"] as const) assert.equal(hiddenFrom(state, viewer).has(id), false);
+  // Once the Runner accesses another card, it is a hidden R&D card again.
+  state.run = { accessingCardId: state.corp.deck[1]!, accessedCardIds: [id] } as unknown as GameState["run"];
+  assert.equal(hiddenFrom(state, "corp").get(id)?.cls, "deck");
+  assert.equal(hiddenFrom(state, "spectator").get(id)?.cls, "deck");
+});
+
 test("the checker finds planted ids and linked titles, and skips open copies", () => {
   const { state, facedown, handId } = plantedState();
   const title = state.cards[facedown]!.title;
