@@ -100,6 +100,13 @@ test("the oracle opens a must-reveal card for the whole access in R&D, and no ot
   state.run = { accessingCardId: state.corp.deck[1]!, accessedCardIds: [id] } as unknown as GameState["run"];
   assert.equal(hiddenFrom(state, "corp").get(id)?.cls, "deck");
   assert.equal(hiddenFrom(state, "spectator").get(id)?.cls, "deck");
+  // The ability names R&D: accessed in HQ, the card is not revealed, so the
+  // spectator does not see it (CR 1.21.7, CR 10.2.2a).
+  state.corp.deck.splice(state.corp.deck.indexOf(id), 1);
+  state.corp.hand.push(id);
+  accessed.zone = "corp:hq";
+  state.run = { accessingCardId: id, accessedCardIds: [id] } as unknown as GameState["run"];
+  assert.equal(hiddenFrom(state, "spectator").get(id)?.cls, "hand");
 });
 
 test("the checker finds planted ids and linked titles, and skips open copies", () => {
