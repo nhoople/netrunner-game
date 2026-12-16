@@ -31,6 +31,9 @@
  *   are open to the Runner (CR 7.3.1a);
  * - a card the engine marks `revealing` is open to every viewer, id and
  *   title, until the ability finishes or it moves (CR 1.21.3, CR 1.21.6);
+ * - a card that says "While the Runner is accessing this card in R&D, they
+ *   must reveal it" is open to every viewer while the Runner accesses it in
+ *   R&D, for the whole access (CR 1.21.7);
  * - a revealed or exposed card is open to both players while it is shown
  *   (CR 1.21.3, CR 1.21.4). The engine records a reveal as titles without ids
  *   (`state.reveals`), so a title revealed by this intent is allowed for every
@@ -155,10 +158,24 @@ function seatHidden(state: GameState, seat: Seat, card: Card, grip: boolean, for
   // A revealed card is open to both players, and so to the spectator, until
   // the ability finishes or the card moves (CR 1.21.3, CR 1.21.6, CR 10.2.3a).
   if ((card as { revealing?: boolean }).revealing) return null;
+  const run = state.run as
+    { accessingCardId?: string | null; accessedCardIds?: string[]; endedTheRun?: boolean } | null | undefined;
+  // "While the Runner is accessing this card in R&D, they must reveal it"
+  // (Behold!, Ganked!, Increased Drop Rates): a static ability, so the card
+  // stays revealed to both players, and so to the spectator, for the whole
+  // access, after the ability that recorded the reveal has finished
+  // (CR 1.21.7, CR 1.21.3, CR 10.2.3a). Ending the run ends the access
+  // (CR 6.1.4a), and with it the reveal.
+  if (
+    card.mustRevealWhenAccessedFromRd &&
+    card.zone === "corp:rd" &&
+    run?.accessingCardId === card.id &&
+    !run.endedTheRun
+  )
+    return null;
   // Accessing, and the rest of the breach (CR 7.3.1a). Only the Runner looks
   // at the card: accessing does not turn it faceup, so the spectator does
   // not see it (CR 7.1.2, 4.6.3).
-  const run = state.run as { accessingCardId?: string | null; accessedCardIds?: string[] } | null | undefined;
   if (
     seat === "runner" &&
     !forSpectator &&
