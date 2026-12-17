@@ -2,7 +2,7 @@
  * One match. No sockets. The server adapts a connection to these methods.
  * Closing a connection must not delete the match.
  */
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import {
   abilityCost,
@@ -1138,9 +1138,33 @@ export function settleEmptyWindows(state: GameState, trace?: Intent[], events?: 
  * seat can pay. The trial applies are no move of the match, so the engine's
  * ability fire recorder, when the visibility fuzz opens one, does not count
  * them.
+ *
+ * The answer is kept per state object (TL-test-speed-2): each seat's
+ * snapshot and the empty-window pass asked it of the same state, so one move
+ * trial-applied every legal intent three or more times. It holds both seats'
+ * plays, as the engine lists them; each caller filters for its seat as
+ * before. The kept answer is used only while a hash of the whole state is
+ * the one it was worked out for, so a change made to the state in place (a
+ * concede, a scenario's step, a test that sets up a position) is never
+ * answered from before it. The hash costs about a tenth of the trial applies.
  */
-function playable(state: GameState, legality = queryLegality(state)) {
-  return abilityFirePaused(() => legality.legal.filter((entry) => applyIntent(state, entry.action).ok));
+export function playable(state: GameState, legality?: ReturnType<typeof queryLegality>) {
+  const key = playableKey(state);
+  const kept = playableKept.get(state);
+  if (kept?.key === key) return kept.entries;
+  const shown = legality ?? queryLegality(state);
+  const entries = abilityFirePaused(() => shown.legal.filter((entry) => applyIntent(state, entry.action).ok));
+  playableKept.set(state, { key, entries });
+  return entries;
+}
+
+type PlayableEntry = ReturnType<typeof queryLegality>["legal"][number];
+
+const playableKept = new WeakMap<GameState, { key: string; entries: readonly PlayableEntry[] }>();
+
+/** A hash of the whole state: it is plain JSON, with no Map, Set or class in it. */
+function playableKey(state: GameState): string {
+  return createHash("sha1").update(JSON.stringify(state)).digest("base64");
 }
 
 export function citeWire(cites: readonly { number: string; id: string }[]): RuleCiteWire[] {
