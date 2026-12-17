@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.49",
+  "tag": "v1.148.51",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for TL-coverage (engine #1253, release #1254), paired with cards v1.148.7 (unchanged). Adds an ability-fire recorder (abilityFireRecords, setAbilityFireSink, abilityFirePaused): with no sink open nothing is recorded and no rules behavior changes; a sink receives only a card-id#n key. The visibility fuzz opens one to list the abilities each match fired; the server never does. No new wire fields."
+  "notes": "Maintenance release for FX-host-leaks (engine #1258, release #1259), paired with cards v1.148.7 (unchanged). Spree names an unrezzed ice by position, not title, and no longer offers a facedown installed card as a trojan; Madani's hosting choice hides its option count from the Corp and a spectator and opens whenever the grip holds a card; Chrysopoeian Skimming opens its Corp choice (agendas plus Decline, count hidden) whenever HQ holds a card hidden from the Runner. No new wire fields."
 }
