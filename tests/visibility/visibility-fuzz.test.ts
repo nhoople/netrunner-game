@@ -13,7 +13,8 @@ import { readdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import type { GameState } from "netrunner-engine";
+import { abilityFireRecords, applyIntent, instantiateCard, setAbilityFireSink } from "netrunner-engine";
+import type { GameState, Intent } from "netrunner-engine";
 import type { SeatSnapshot } from "../../src/match/match.js";
 import { createMatch } from "../../src/match/match.js";
 import {
@@ -235,13 +236,56 @@ test("a fuzz run says how far it has got after each match: game 1 of 2, then gam
   assert.equal(run.results.length, 2);
 });
 
-test("a fuzz match lists the cards it installed and rezzed, each once, sorted (TL-test-speed)", async () => {
+// One 150-step match for both lists: it takes about 40 seconds.
+test("a fuzz match lists the cards it installed and rezzed and the card abilities that fired, each once, sorted (TL-test-speed, TL-coverage)", async () => {
   const result = await playMatch("learn_to_play", 1, 150);
   assert.ok(result.installed.length > 0, "150 random steps install something");
   assert.ok(result.rezzed.length > 0, "and rez something");
   assert.deepEqual(result.installed, [...new Set(result.installed)].sort());
   assert.deepEqual(result.rezzed, [...new Set(result.rezzed)].sort());
   for (const title of result.rezzed) assert.ok(result.installed.includes(title), `${title} was rezzed, so installed`);
+  assert.ok(result.fired.length > 0, "and fire some card ability");
+  assert.deepEqual(result.fired, [...new Set(result.fired)].sort());
+  const known = new Set(abilityFireRecords().map((record) => record.key));
+  for (const key of result.fired) assert.ok(known.has(key), `${key} is a counted ability`);
+  assert.equal(setAbilityFireSink(null), null, "the match closed its recorder");
+});
+
+test("the host's trial applies of the legal intents fire no ability while a recorder is open (TL-coverage)", () => {
+  // The Corp about to act with Hedge Fund in HQ: its seat lists playing it,
+  // and the host trial-applies that play to check the Corp can pay.
+  const match = createMatch({
+    setup: () => {
+      let state = setupFor("learn_to_play", 1)();
+      const step = (intent: Intent) => {
+        const applied = applyIntent(state, intent);
+        assert.ok(applied.ok, applied.ok ? "" : applied.error);
+        state = applied.state;
+      };
+      step({ type: "keep_starting_hand" });
+      step({ type: "keep_starting_hand" });
+      for (let n = 0; n < 8 && state.timingKey !== "corp.takeAction"; n += 1) step({ type: "pass_window" });
+      assert.equal(state.timingKey, "corp.takeAction");
+      const fund = instantiateCard("hedge-fund", "fund-1", "corp:hq");
+      state.cards[fund.id] = fund;
+      state.corp.hand.push(fund.id);
+      return state;
+    },
+  });
+  const fired: string[] = [];
+  setAbilityFireSink((key) => fired.push(key));
+  let corp: SeatSnapshot;
+  try {
+    corp = match.snapshotForRole("corp");
+    match.snapshotForRole("runner");
+  } finally {
+    setAbilityFireSink(null);
+  }
+  assert.ok(
+    JSON.stringify(corp).includes('"play_operation"'),
+    "the Corp's snapshot lists playing Hedge Fund, so the host tried it",
+  );
+  assert.deepEqual(fired, []);
 });
 
 test("each leak only the full weekly run finds is listed apart from the CI run's, with the reason it is there", () => {
