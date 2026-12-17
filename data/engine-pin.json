@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.48",
+  "tag": "v1.148.49",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for FX-archives-choice-leaks (engine #1251, release #1252), paired with cards v1.148.7 (unchanged). Nine Corp choices fed by facedown Archives cards (Nanisivik Grid, Regenesis, Plutus, Bryan Stinson, Attitude Adjustment, Clone Suffrage Movement, Drudge Work) open whenever a candidate is hidden, hide their option count and offer \"none\" when no card fits, so the other seats learn nothing about those cards (CR 4.4.6c, 10.2.2a, 10.2.2b). Queen's Gambit names an unrezzed card by where it is (CR 10.2.2a). No new wire fields; these choices use the existing optionCountHidden."
+  "notes": "Maintenance release for TL-coverage (engine #1253, release #1254), paired with cards v1.148.7 (unchanged). Adds an ability-fire recorder (abilityFireRecords, setAbilityFireSink, abilityFirePaused): with no sink open nothing is recorded and no rules behavior changes; a sink receives only a card-id#n key. The visibility fuzz opens one to list the abilities each match fired; the server never does. No new wire fields."
 }
