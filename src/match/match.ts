@@ -440,7 +440,14 @@ export class Match {
         });
         throw new MatchError("That action is not legal for this seat");
       }
-      const offered = describeIntent(this.state, legal.action);
+      // The chooser's own line reads their option as the engine shows it to
+      // them: it does not name a card whose face is hidden from them
+      // (CR 8.1.4a, 10.2.2b).
+      const offered = describeIntent(
+        this.state,
+        legal.action,
+        legal.action.type === "choose_option" ? seat : undefined,
+      );
       const hiddenPick = hiddenChoiceLabel(this.state, seat, legal.action);
       const privatePick = privateChoice(this.state, seat, legal.action);
       const spectatorsNotAsked = choiceHiddenFromSpectator(this.state, legal.action);
@@ -1927,15 +1934,15 @@ export function describeIntent(
     }
     case "choose_option": {
       // The choice was open on the board the pick was offered on; after the
-      // pick it is gone (FX-expose). A reader who is not the chooser reads
-      // the option as the engine's view shows it to them (CR 10.2.3a).
+      // pick it is gone (FX-expose). Every seat, the chooser included, reads
+      // the option as the engine's view shows it to them: the chooser's own
+      // options do not name a card whose face is hidden from them
+      // (CR 8.1.4a, 10.2.2b, 10.2.3a).
       const choice = offeredOn.pendingChoice ?? state.pendingChoice;
       const index = choice?.options.findIndex((item) => item.id === intent.optionId) ?? -1;
       const reader = viewer === "log" ? "spectator" : viewer;
       const label =
-        reader && reader !== "debug" && reader !== choice?.chooser
-          ? shownOptionLabel(offeredOn, reader, index)
-          : choice?.options[index]?.label;
+        reader && reader !== "debug" ? shownOptionLabel(offeredOn, reader, index) : choice?.options[index]?.label;
       const source = offeredOn.cards[choice?.sourceId ?? ""];
       const sourceTitle = seenTitle(offeredOn, source?.id, viewer ? hiddenFor(offeredOn, viewer) : undefined);
       return withCard(sourceTitle === "a card" ? undefined : source?.title, label ?? "Choose");

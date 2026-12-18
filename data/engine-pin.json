@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.54",
+  "tag": "v1.148.55",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for FX-filter-leaks (engine #1264, release #1265), paired with cards v1.148.7 (unchanged). Fear the Masses opens its reveal whenever the grip is not empty; Paige Piper and Tech Startup always open their search (CR 8.7.2e); Emergent Creativity hides how many programs and hardware it offers. Each hides its option count from a seat that may not see the zone (CR 10.2.2a, 10.2.2b). A facedown installed card is no program for Brahman, Sherlock 2.0 and the other program choosers (CR 8.1.4a). No new wire fields."
+  "notes": "Maintenance release for FX-hidden-sweep-1a (engine #1267, release #1268), paired with cards v1.148.7 (unchanged). A chooser's own option labels no longer name a card whose face is hidden from them: a facedown Runner card reads as its place in the rig, by install order, and unrezzed ice as where it is (CR 8.1.4a, 8.1.4b, 10.2.2b). Option ids and counts are unchanged. No new wire fields."
 }
