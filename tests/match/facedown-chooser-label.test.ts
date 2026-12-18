@@ -21,7 +21,7 @@ const SEED = 42;
 type Seen = {
   view: { pendingChoice?: { chooser: string; options: Array<{ id: string; label: string }> } | null };
   log?: Array<{ summary: string }>;
-  legal: Array<{ intent: Intent }>;
+  legal: Array<{ intent: Intent; label?: string }>;
 };
 
 const snap = (match: ReturnType<typeof createMatch>, role: "corp" | "runner") =>
@@ -73,6 +73,33 @@ test("Hunter Seeker: the Corp's own options do not name a facedown Runner card, 
   );
   assert.ok(!a.some((label) => TITLES.test(label)), a.join(" | "));
   assert.deepEqual(a, b);
+});
+
+test("Hunter Seeker: the Corp's listed moves do not name a facedown Runner card either (CR 8.1.4a, 10.2.2b)", () => {
+  const [a, b] = WORLDS.map((cards) =>
+    snap(hunterSeeker(cards), "corp")
+      .legal.filter((entry) => entry.intent.type === "choose_option")
+      .map((entry) => entry.label ?? ""),
+  );
+  assert.ok(a && a.length === 3, `three picks listed: ${a?.join(" | ")}`);
+  assert.ok(!a.some((label) => TITLES.test(label)), a.join(" | "));
+  assert.deepEqual(a, b);
+});
+
+test("Hunter Seeker: the Runner still sees its own facedown cards named, in the choice and in the Corp's log line (CR 1.21.2a)", async () => {
+  const match = hunterSeeker(WORLDS[0]);
+  const seen = snap(match, "runner").view.pendingChoice?.options.map((o) => o.label) ?? [];
+  assert.ok(
+    seen.some((label) => /Gordian Blade/.test(label)),
+    seen.join(" | "),
+  );
+  const own = snap(match, "corp");
+  const optionId = own.view.pendingChoice?.options.find((o) => !/Kati Jones/.test(o.label))?.id;
+  const pick = own.legal.find((entry) => entry.intent.type === "choose_option" && entry.intent.optionId === optionId);
+  assert.ok(pick, "the pick is a listed move");
+  await match.submit(match.tokens.corp, "pick-runner-view", pick.intent);
+  const line = snap(match, "runner").log?.at(-1)?.summary ?? "";
+  assert.match(line, /Gordian Blade/);
 });
 
 test("Hunter Seeker: the Corp's log line for trashing a facedown card does not name it (CR 8.1.4a, 10.2.2b)", async () => {

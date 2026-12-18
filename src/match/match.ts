@@ -440,7 +440,14 @@ export class Match {
         });
         throw new MatchError("That action is not legal for this seat");
       }
-      const offered = describeIntent(this.state, legal.action);
+      // The chooser's own line reads their option as the engine shows it to
+      // them: it does not name a card whose face is hidden from them
+      // (CR 8.1.4a, 10.2.2b).
+      const offered = describeIntent(
+        this.state,
+        legal.action,
+        legal.action.type === "choose_option" ? seat : undefined,
+      );
       const hiddenPick = hiddenChoiceLabel(this.state, seat, legal.action);
       const privatePick = privateChoice(this.state, seat, legal.action);
       const spectatorsNotAsked = choiceHiddenFromSpectator(this.state, legal.action);
