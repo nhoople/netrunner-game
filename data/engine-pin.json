@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.53",
+  "tag": "v1.148.54",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for FX-reveal-leaks (engine #1262, release #1263), paired with cards v1.148.7 (unchanged). Meeting of Minds opens whenever the grip is not empty; Galahad, Lancelot and Merlin open whenever HQ holds a card hidden from the Runner; Plan B opens at its access whenever HQ holds a card hidden from the Runner. Each hides its option count from a seat that may not see the zone (CR 10.2.2a, 10.2.2b). No new wire fields."
+  "notes": "Maintenance release for FX-filter-leaks (engine #1264, release #1265), paired with cards v1.148.7 (unchanged). Fear the Masses opens its reveal whenever the grip is not empty; Paige Piper and Tech Startup always open their search (CR 8.7.2e); Emergent Creativity hides how many programs and hardware it offers. Each hides its option count from a seat that may not see the zone (CR 10.2.2a, 10.2.2b). A facedown installed card is no program for Brahman, Sherlock 2.0 and the other program choosers (CR 8.1.4a). No new wire fields."
 }
