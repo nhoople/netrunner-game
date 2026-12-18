@@ -18,13 +18,13 @@
  *   trashed at once, two opened a Corp choice a spectator could see.
  *
  * Each other seat, and a spectator, must be shown the same thing whichever
- * hidden cards are there. The positions differ only in hidden cards, never
+ * hidden cards are there, and read the same line after the pick. The positions differ only in hidden cards, never
  * in how many (CR 10.2.3a).
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { evalEffect, instantiateCard } from "netrunner-engine";
-import type { Effect, GameState, ZoneId } from "netrunner-engine";
+import type { Effect, GameState, Intent, ZoneId } from "netrunner-engine";
 import { learnToPlaySetup } from "../../src/setup/decks.js";
 import { createMatch } from "../../src/match/match.js";
 
@@ -40,11 +40,15 @@ type Seen = {
       options: Array<{ id: string; label: string }>;
     } | null;
   };
+  log?: Array<{ summary: string }>;
+  legal: Array<{ intent: Intent }>;
 };
+
+const snap = (match: Match, role: Role) => match.snapshotForRole(role) as unknown as Seen;
 
 /** What a seat is shown of the open choice: who chooses, the prompt and the option labels. */
 function choiceShown(match: Match, role: Role) {
-  const choice = (match.snapshotForRole(role) as unknown as Seen).view.pendingChoice;
+  const choice = snap(match, role).view.pendingChoice;
   return choice ? { chooser: choice.chooser, prompt: choice.prompt, labels: choice.options.map((o) => o.label) } : null;
 }
 
@@ -93,6 +97,18 @@ function sameChoice(roles: readonly Role[], chooser: "corp" | "runner", a: () =>
   }
 }
 
+/** The chooser picks the option whose label matches; each other seat's last log line after it. */
+async function pickAndRead(match: Match, chooser: "corp" | "runner", label: RegExp, readers: readonly Role[]) {
+  const own = snap(match, chooser);
+  const options = own.view.pendingChoice?.options ?? [];
+  const index = options.findIndex((o) => label.test(o.label));
+  assert.ok(index >= 0, `no option matching ${label}: ${options.map((o) => o.label).join(" | ")}`);
+  const pick = own.legal.filter((entry) => entry.intent.type === "choose_option")[index];
+  assert.ok(pick, "the pick is a listed move");
+  await match.submit(match.tokens[chooser], `pick-${index}`, pick.intent);
+  return readers.map((role) => snap(match, role).log?.at(-1)?.summary ?? "");
+}
+
 const CORP_SOURCE = { zone: "corp:play-area" as ZoneId };
 
 test("Subcontract: the Runner and a spectator are shown the same Corp choice whether HQ holds an operation or not (CR 10.2.2a, 10.2.2b)", () => {
@@ -103,6 +119,19 @@ test("Subcontract: the Runner and a spectator are shown the same Corp choice whe
     "corp",
     subcontract(["hedge-fund", "pad-campaign"]),
     subcontract(["pad-campaign", "pad-campaign"]),
+  );
+});
+
+test("Subcontract: when the Corp stops, the Runner and a spectator read the same line whether HQ holds an operation or not (CR 10.2.2b)", async () => {
+  const subcontract = (hq: string[]) =>
+    opened("hq", hq, { defId: "subcontract", ...CORP_SOURCE }, { kind: "play_ops_from_hq", max: 2 });
+  const readers = ["runner", "spectator"] as const;
+  const withOp = await pickAndRead(subcontract(["hedge-fund", "pad-campaign"]), "corp", /^done/i, readers);
+  const without = await pickAndRead(subcontract(["pad-campaign", "pad-campaign"]), "corp", /^done/i, readers);
+  assert.deepEqual(without, withOp);
+  assert.ok(
+    withOp.every((line) => !/hedge|pad/i.test(line)),
+    withOp.join(" | "),
   );
 });
 
@@ -142,6 +171,34 @@ test("London Library: the Corp and a spectator are shown the same Runner choice 
     "runner",
     library(["corroder", "sure-gamble"]),
     library(["sure-gamble", "sure-gamble"]),
+  );
+});
+
+test("London Library: when the Runner declines, the Corp and a spectator read the same line whether the grip holds a non-virus program or not (CR 10.2.2b)", async () => {
+  const library = (grip: string[]) =>
+    opened(
+      "grip",
+      grip,
+      { defId: "london-library", zone: "runner:installed", installed: true },
+      { kind: "host_non_virus_program_ignore_cost" },
+    );
+  const readers = ["corp", "spectator"] as const;
+  const withProgram = await pickAndRead(
+    library(["corroder", "sure-gamble"]),
+    "runner",
+    /^(decline|none|done)/i,
+    readers,
+  );
+  const without = await pickAndRead(
+    library(["sure-gamble", "sure-gamble"]),
+    "runner",
+    /^(decline|none|done)/i,
+    readers,
+  );
+  assert.deepEqual(without, withProgram);
+  assert.ok(
+    withProgram.every((line) => !/corroder|gamble/i.test(line)),
+    withProgram.join(" | "),
   );
 });
 
