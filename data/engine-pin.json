@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.51",
+  "tag": "v1.148.52",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for FX-host-leaks (engine #1258, release #1259), paired with cards v1.148.7 (unchanged). Spree names an unrezzed ice by position, not title, and no longer offers a facedown installed card as a trojan; Madani's hosting choice hides its option count from the Corp and a spectator and opens whenever the grip holds a card; Chrysopoeian Skimming opens its Corp choice (agendas plus Decline, count hidden) whenever HQ holds a card hidden from the Runner. No new wire fields."
+  "notes": "Maintenance release for FX-choice-leaks (engine #1260, release #1261), paired with cards v1.148.7 (unchanged). Subcontract (and its second play) and Pivot open whenever HQ holds a card hidden from the Runner; London Library and Freelance Coding Contract (and its repeat) open whenever the grip is not empty; Lakshmi Smartfabrics and Ibrahim Salem drop their one-match shortcuts, so the Corp picks. Each hides its option count from a seat that may not see the zone (CR 10.2.2a, 10.2.2b). No new wire fields."
 }
