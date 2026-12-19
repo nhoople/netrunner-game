@@ -316,8 +316,11 @@ test("Emergent Creativity: the Corp and a spectator are shown the same thing whe
 
 // --- Facedown cards (Apex) -------------------------------------------------
 
-/** Apex installs `facedown` from the grip as its turn begins, then the Runner runs HQ past `ice`. */
-const apexRun = (facedown: string, ice: string, installed: string[], runnerPicks: RegExp[]) =>
+/**
+ * Apex installs `facedown` from the grip as its turn begins, then the Runner
+ * runs HQ past `ice`. The Corp takes the first of `corpPicks` it is offered.
+ */
+const apexRun = (facedown: string, ice: string, installed: string[], runnerPicks: RegExp[], corpPicks: RegExp[] = []) =>
   play(
     {
       turn: "runner",
@@ -334,7 +337,7 @@ const apexRun = (facedown: string, ice: string, installed: string[], runnerPicks
     },
     {
       runner: [/: Install 1 card from grip facedown$/i, /facedown$/i, /^Run HQ/i, ...runnerPicks, carryOn],
-      corp: [carryOn],
+      corp: [...corpPicks, carryOn],
     },
     ["runner", "corp", "spectator"],
     backAfter(/^runner: Run HQ/i),
@@ -371,5 +374,28 @@ test("Sherlock 2.0: a facedown card is no program, so it stays installed, and th
     assert.ok(played.match.stateCopy().runner.tags > 0, "Sherlock 2.0's subroutines resolved");
   }
   assert.deepEqual(runnerInstalled(program), ["corroder (facedown)"]);
+  assert.deepEqual(runnerInstalled(other), ["sure-gamble (facedown)"]);
+});
+
+// --- Holmegaard (FX-hidden-sweep-1b) ----------------------------------------
+
+/**
+ * Holmegaard: "Trash 1 installed icebreaker." A facedown card has no
+ * subtypes (CR 8.1.4a), so with only a facedown card installed there is no
+ * icebreaker to trash, whatever the card hides.
+ */
+const holmegaard = (facedown: string) => apexRun(facedown, "holmegaard", [], [], [/^Holmegaard: Trash /i]);
+
+test("Holmegaard: a facedown card is no icebreaker, so it stays installed, and the Corp and a spectator are shown the same thing whatever it hides (CR 8.1.4a, 10.2.2a)", async () => {
+  const breaker = await holmegaard("corroder");
+  const other = await holmegaard("sure-gamble");
+  sameTraces(breaker, other, ["corp", "spectator"]);
+  for (const played of [breaker, other]) {
+    assert.ok(
+      played.moves.every((m) => !/^corp: Holmegaard: Trash /i.test(m)),
+      "the Corp is never offered the facedown card, as there is no icebreaker to trash",
+    );
+  }
+  assert.deepEqual(runnerInstalled(breaker), ["corroder (facedown)"]);
   assert.deepEqual(runnerInstalled(other), ["sure-gamble (facedown)"]);
 });
