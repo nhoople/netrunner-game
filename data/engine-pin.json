@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.55",
+  "tag": "v1.148.56",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for FX-hidden-sweep-1a (engine #1267, release #1268), paired with cards v1.148.7 (unchanged). A chooser's own option labels no longer name a card whose face is hidden from them: a facedown Runner card reads as its place in the rig, by install order, and unrezzed ice as where it is (CR 8.1.4a, 8.1.4b, 10.2.2b). Option ids and counts are unchanged. No new wire fields."
+  "notes": "Maintenance release for FX-hidden-sweep-1b (engine #1269, release #1270), paired with cards v1.148.7 (unchanged). A facedown installed Runner card has no characteristics, so an ability that picks a card by type, subtype, name, install cost or faction never finds it, and the other seat is no longer asked a question that depends on what the card hides (CR 8.1.4a, 10.2.2a). \"Non-X\" picks (Hellion Beta Test, Hatchet Job, Enforcing Loyalty) take a facedown card. No new wire fields."
 }
