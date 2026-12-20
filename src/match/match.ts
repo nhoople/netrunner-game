@@ -1753,6 +1753,9 @@ function spectatorView(state: GameState, hidden: HiddenCards): unknown {
         return {
           id: slot.id,
           ...visibleFace(card, hidden),
+          // A rezzed ice's current strength is open (CR 10.2.3a): the
+          // engine's view sends it, where the face has the printed value.
+          ...(slot.strength != null ? { strength: slot.strength } : {}),
           ...advancementField(slot.advancementCounters),
           ...hostedField(card),
           ...(hostedCards.length ? { hostedCards } : {}),
