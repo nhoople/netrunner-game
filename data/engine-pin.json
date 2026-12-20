@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.58",
+  "tag": "v1.148.59",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for FX-hidden-sweep-1d (engine #1273, release #1274), paired with cards v1.148.7 (unchanged). A facedown installed Runner card has no characteristics and its abilities are off, so it no longer changes an amount or a trigger: Financial Collapse, Biased Reporting and the other counted amounts read only faceup cards, a card trashed while facedown is read as installed, and Dadiana, Councilman, e3, Ixodidae and prevent_with_tag do nothing while facedown (CR 8.1.4a). legalActions no longer lists Scavenge, The Price of Freedom, Trade-In or Rosetta 2.0 when only a facedown card could pay (CR 1.16.10b, 1.16.1), and Shattered Remains gives the Corp the choice of hardware (CR 1.15.2). No new wire fields."
+  "notes": "Maintenance release for TL-rulings-2 (engine #1276, release #1277), paired with cards v1.148.9. No src/ change: it carries the engine's cards pin v1.148.9 (the NetrunnerDB rulings) so the game's pins test matches, and the rulings tests. No new wire fields, stops or API."
 }

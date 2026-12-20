@@ -1,8 +1,8 @@
 {
-  "tag": "v1.148.7",
+  "tag": "v1.148.9",
   "repo": "https://github.com/nhoople/netrunner-cards-data",
-  "rawBase": "https://raw.githubusercontent.com/nhoople/netrunner-cards-data/v1.148.7",
-  "archiveUrl": "https://codeload.github.com/nhoople/netrunner-cards-data/tar.gz/refs/tags/v1.148.7",
+  "rawBase": "https://raw.githubusercontent.com/nhoople/netrunner-cards-data/v1.148.9",
+  "archiveUrl": "https://codeload.github.com/nhoople/netrunner-cards-data/tar.gz/refs/tags/v1.148.9",
   "dataPrefix": "data",
   "required": [
     "rules/schema.json",
@@ -21,5 +21,5 @@
     "print/printings",
     "print/printed"
   ],
-  "notes": "Pair cards v1.148.7: paired cut B2 card JSON. The 27 kind aliases rewritten to their merged kinds; Diviner, Tracker, No One Home, Tucana, Dorm Computer and Labyrinthine Servers renamed or merged; Psychographics' X is its play cost; Dedicated Processor's installOnIcebreaker; labels for areas 5-9, 14 and 16. Data layout as v1.148.0 (rules/, print/, formats/, rulings/). CR pin v26.03."
+  "notes": "Cards v1.148.9: the NetrunnerDB rulings with their source and verified mark (TL-rulings-2; cards #345, #346). Card rules data unchanged from v1.148.7; only data/rulings changed. Data layout as v1.148.0 (rules/, print/, formats/, rulings/). CR pin v26.03."
 }
