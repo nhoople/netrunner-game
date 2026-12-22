@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.60",
+  "tag": "v1.148.61",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for FX-hidden-sweep-2 (engine #1279, #1280, #1282, #1284, #1289, #1291; release #1292), with cards v1.148.9 unchanged. Choices over a hidden zone go through openHiddenZoneChoice: they open whenever the zone holds a card the other seat cannot see, may offer only None, and hide their option count (optionCountHidden) from the other seat and spectators. Searches let the player pick and fail to find. An option naming a facedown installed card reads as its place for the other seat and spectators. A rezzed ice's strength in every seat's view includes continuous modifiers. No new API."
+  "notes": "Maintenance release for FX-search-leaks (engine #1294; release #1295), with cards v1.148.9 unchanged. Eminent Domain, Ob Superheavy Logistics, Editorial Division and Logos ask \"search or do not search\" before a card of the deck is shown; Off the Books must find a card once its counter is spent. Eminent Domain must take a card it can install once it searches. Titanium Ribs asks whenever the grip holds more cards than the damage trashes, and shows a revealed grip's cards to every seat. No new wire fields or API."
 }
