@@ -89,7 +89,9 @@ test("Hatchet Job: a facedown card is a non-virtual card, offered to the Corp wi
   }
   assert.deepEqual(virtual!.labels, other!.labels);
   // The facedown card is named by its place in the rig, which is open (CR 8.1.4b).
-  assert.deepEqual(virtual!.labels, ["Add Kati Jones to grip", "Add the facedown card in the rig to grip"]);
+  // The engine's label names the hidden title, so the view rebuilds it whole
+  // from the card's place (engine v1.148.60), never by editing out the title.
+  assert.deepEqual(virtual!.labels, ["Add Kati Jones to grip", "Choose the facedown card in the rig"]);
   assert.ok(virtual!.grip.includes("datasucker"), `the facedown card went to the grip: ${virtual!.grip.join(", ")}`);
   assert.ok(other!.grip.includes("sure-gamble"), `the facedown card went to the grip: ${other!.grip.join(", ")}`);
 });
@@ -102,6 +104,8 @@ test("Hatchet Job: the Corp's and a spectator's log lines for adding a facedown 
   }
   assert.equal(virtual!.corpLine, other!.corpLine);
   assert.equal(virtual!.spectatorLine, other!.spectatorLine);
-  assert.equal(virtual!.corpLine, "Corp: Hatchet Job: Add the facedown card in the rig to grip");
-  assert.equal(virtual!.spectatorLine, "Corp: Choose a hidden card");
+  assert.equal(virtual!.corpLine, "Corp: Hatchet Job: Choose the facedown card in the rig");
+  // Which installed card was picked is open, so a spectator reads its place
+  // too (CR 8.1.4b, 10.2.3a), the same whatever the card hides.
+  assert.equal(virtual!.spectatorLine, "Corp: Choose the facedown card in the rig");
 });

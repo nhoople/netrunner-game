@@ -74,12 +74,13 @@ function open(state: GameState, sourceId: string, action: Record<string, unknown
   assert.equal(opened.ok, true);
 }
 
-/** Pick the chooser's option whose label matches `want`, or its first. */
+/** Pick the chooser's option whose label matches `want` (it must exist), or its first when `want` is null. */
 async function pick(match: Match, want: RegExp | null, step: number) {
   const chooser = snap(match, "corp").view.pendingChoice?.chooser as "corp" | "runner";
   const own = snap(match, chooser);
   const options = own.view.pendingChoice?.options ?? [];
-  const index = Math.max(0, want ? options.findIndex((o) => want.test(o.label)) : 0);
+  const index = want ? options.findIndex((o) => want.test(o.label)) : 0;
+  assert.ok(index >= 0, `an option matches ${want}: ${options.map((o) => o.label).join(" | ")}`);
   const optionId = options[index]!.id;
   const entry = own.legal.find((e) => e.intent.type === "choose_option" && e.intent.optionId === optionId);
   assert.ok(entry, `the pick is a listed move: ${options.map((o) => o.label).join(" | ")}`);
@@ -117,6 +118,18 @@ test("the Runner and a spectator are shown the same Gaslight search whether R&D 
   for (const role of ["runner", "spectator"] as const) {
     assert.ok(choiceShown(found, role), `${role} is shown the open choice`);
     assert.deepEqual(choiceShown(found, role), choiceShown(none, role), role);
+  }
+});
+
+test("after the Corp fails to find, the Runner and a spectator read the same log whether R&D held an operation or not (CR 8.7.2e, 10.2.2b)", async () => {
+  const found = gaslight(true);
+  const none = gaslight(false);
+  await pick(found, /^none$/i, 1);
+  await pick(none, /^none$/i, 1);
+  for (const role of ["runner", "spectator"] as const) {
+    const log = (match: Match) => (snap(match, role).log ?? []).map((entry) => entry.summary);
+    assert.ok(log(found).length > 0, `${role} reads a log`);
+    assert.deepEqual(log(found), log(none), role);
   }
 });
 
