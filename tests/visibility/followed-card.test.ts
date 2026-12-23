@@ -184,7 +184,13 @@ test("the Runner cannot tell which facedown installed card is the HQ card it acc
   const state = rawState(match);
   const [accessed, other] = state.corp.hand;
   // The Runner is accessing the HQ card (CR 7.1.2).
-  state.run = { ...(state.run ?? {}), accessingCardId: accessed } as GameState["run"];
+  state.run = {
+    attackedServerId: "hq",
+    accessCandidates: [],
+    accessedCardIds: [],
+    randomAccessLimit: null,
+    accessingCardId: accessed,
+  } as unknown as GameState["run"];
   const seen = names(match, "runner");
   state.run = null;
   installFacedown(state, accessed!);

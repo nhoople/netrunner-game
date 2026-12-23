@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.61",
+  "tag": "v1.148.62",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for FX-search-leaks (engine #1294; release #1295), with cards v1.148.9 unchanged. Eminent Domain, Ob Superheavy Logistics, Editorial Division and Logos ask \"search or do not search\" before a card of the deck is shown; Off the Books must find a card once its counter is spent. Eminent Domain must take a card it can install once it searches. Titanium Ribs asks whenever the grip holds more cards than the damage trashes, and shows a revealed grip's cards to every seat. No new wire fields or API."
+  "notes": "Maintenance release for TL-rulings-3 (engine #1297, #1298 and #1301), with cards v1.148.10. SYNC BRE takes one access off the whole breach on HQ and R&D too, root cards included, and the Runner chooses which card they miss. A root card that leaves and comes back during the breach is a new card. The shown run no longer hints at which card entered or left a root, or where a card accessed in R&D went. Three engine notes leave the shown run (prunedAccessCandidateIds, cardsEnteredRootSinceCheckpoint, pendingRootEntryIds); no new wire fields or API."
 }
