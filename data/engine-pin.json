@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.63",
+  "tag": "v1.148.64",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for FX-run-card-ids (engine #1308); cards stay at v1.148.10. A run no longer names a card that was reinstalled during it as the card it was before, for a seat that lost track of it. A card that has not moved, or whose move the seat could follow, is still named. Window of Opportunity no longer offers a rez for ice that left play. An installed Cloud Eater keeps its id in view when an Eater is in the grip. No new wire fields or API; a run field that names a card can now be missing, or a list shorter."
+  "notes": "Maintenance release for FX-facedown-upgrades (engine #1312); cards stay at v1.148.10. A facedown Corp card no longer changes what the Runner pays to steal or trash, and other facedown or blanked cards stop acting. When an agenda's own cost to steal asks for a choice, the costs of other cards beside it are now paid too. The number of ice Tenma Line or Metamorph can pick is hidden from the other seats when a facedown ice decides it (optionCountHidden). When no swap is legal because of a facedown ice, the Corp is still asked, with \"No legal swap\" as the only answer. No new wire fields or API."
 }
