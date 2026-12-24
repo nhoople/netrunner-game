@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.62",
+  "tag": "v1.148.63",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for TL-rulings-3 (engine #1297, #1298 and #1301), with cards v1.148.10. SYNC BRE takes one access off the whole breach on HQ and R&D too, root cards included, and the Runner chooses which card they miss. A root card that leaves and comes back during the breach is a new card. The shown run no longer hints at which card entered or left a root, or where a card accessed in R&D went. Three engine notes leave the shown run (prunedAccessCandidateIds, cardsEnteredRootSinceCheckpoint, pendingRootEntryIds); no new wire fields or API."
+  "notes": "Maintenance release for FX-run-card-ids (engine #1308); cards stay at v1.148.10. A run no longer names a card that was reinstalled during it as the card it was before, for a seat that lost track of it. A card that has not moved, or whose move the seat could follow, is still named. Window of Opportunity no longer offers a rez for ice that left play. An installed Cloud Eater keeps its id in view when an Eater is in the grip. No new wire fields or API; a run field that names a card can now be missing, or a list shorter."
 }
