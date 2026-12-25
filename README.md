@@ -46,7 +46,7 @@ Every folder in the repo has a row here. `tests/repo/layout.test.ts` fails on a 
 | `tests/repo/` | Checks on the repository itself: the pins agree, this layout map, and test placement |
 | `tests/browser/` | Playwright tests of `/play/` and the table pages. `fixture.ts` starts a server and a match; `screenshots.ts` saves the pictures |
 | `tests/baselines/` | Baselines the tests compare against: the visibility fuzz's known leaks (shrink only) |
-| `scripts/` | `fetch-engine.mjs`, `fetch-data.mjs`, and the visibility fuzz command (`npm run fuzz:visibility`) |
+| `scripts/` | `fetch-engine.mjs`, `fetch-data.mjs` (through `download.mjs`, which tries a failed download again), and the visibility fuzz command (`npm run fuzz:visibility`) |
 | `data/` | The three pin files. Match files go in `data/matches/` (not tracked) |
 | `docs/` | [`legal-intents.md`](docs/legal-intents.md): every intent type and what it points at |
 | `docs/proof/` | Screenshots that PRs link as proof |
