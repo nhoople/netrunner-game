@@ -6,7 +6,6 @@
 import { execFileSync } from "node:child_process";
 import {
   cpSync,
-  createWriteStream,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -19,9 +18,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
+import { download } from "./download.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -50,11 +48,7 @@ async function fetchFile(pin, relPath, outDir) {
   const dest = join(outDir, relPath.replace(/^data\//, ""));
   mkdirSync(dirname(dest), { recursive: true });
   process.stdout.write(`Fetching ${url}\n`);
-  const res = await fetch(url);
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status} for ${url}`);
-  }
-  await pipeline(Readable.fromWeb(res.body), createWriteStream(dest));
+  writeFileSync(dest, await download(url));
 }
 
 async function fetchCr() {
@@ -83,17 +77,11 @@ async function fetchCards() {
   const outDir = join(root, "vendor/cards-data");
   const url = pin.archiveUrl;
   process.stdout.write(`Fetching archive ${url}\n`);
-  const res = await fetch(url, {
-    headers: { "User-Agent": "netrunner-game-fetch-cards" },
-    redirect: "follow",
-  });
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status} for ${url}`);
-  }
+  const archive = await download(url, { "User-Agent": "netrunner-game-fetch-cards" });
   const tmp = mkdtempSync(join(tmpdir(), "cards-data-"));
   const tgz = join(tmp, "cards.tgz");
   try {
-    await pipeline(Readable.fromWeb(res.body), createWriteStream(tgz));
+    writeFileSync(tgz, archive);
     execFileSync("tar", ["-xzf", tgz, "-C", tmp], { stdio: "inherit" });
     const entries = readdirSync(tmp).filter((name) => name !== "cards.tgz");
     if (entries.length !== 1) {
