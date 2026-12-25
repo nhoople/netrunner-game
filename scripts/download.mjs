@@ -1,8 +1,9 @@
 /**
  * The one download the scripts here use. GitHub sometimes answers 503 for a
- * moment, so a 5xx or 429 answer, or a connection that drops (also partway
- * through the file), is asked for again after a growing wait. Any other answer,
- * such as the 404 of a wrong pin, fails at once, and so does the last try.
+ * moment, so a 5xx or 429 answer, or no whole answer at all (no connection, or
+ * one that drops, also partway through the file), is asked for again after a
+ * growing wait. Any other answer, such as the 404 of a wrong pin, fails at
+ * once, and so does the last try.
  */
 import { setTimeout as sleep } from "node:timers/promises";
 
