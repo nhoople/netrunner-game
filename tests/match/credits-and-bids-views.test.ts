@@ -211,3 +211,41 @@ test("the Runner's bid is the Runner's alone until the Corp's is in, then all th
     assert.equal(new Set(before[role]).size, 1, `${role} is sent the same whatever the Runner bid`);
   }
 });
+
+for (const [card, title, options] of [
+  ["push-your-luck", "Push Your Luck", ["Guess even", "Guess odd"]],
+  ["rigged-results", "Rigged Results", ["Guess 0¢", "Guess 1¢", "Guess 2¢"]],
+] as const) {
+  test(`${title}: what the Corp guesses reads as a guess, on the buttons and in every log (CR 10.2.3b)`, async () => {
+    const match = matchOn(board("runner", { credits: 0 }, { hand: [card] }));
+    await submit(match, "runner", (await offer(match, "runner", `Play ${title}`)).intent);
+    await submit(match, "runner", (await offer(match, "runner", "Bid 2¢")).intent);
+    assert.deepEqual(
+      seen(match, "corp").legal.map((row) => row.label),
+      options,
+    );
+    await submit(match, "corp", (await offer(match, "corp", options[1])).intent);
+    for (const role of ROLES) {
+      assert.ok(
+        seen(match, role).log.some(({ summary }) => summary === `Corp: ${options[1]}`),
+        role,
+      );
+    }
+  });
+}
+
+test("every seat and a spectator can match the credits on a scored agenda to its card (CR 10.2.3a)", () => {
+  const state = board("corp", { score: ["ssl-endorsement"] }, {});
+  const agenda = state.corp.scoreArea[0]!;
+  state.cards[agenda]!.hostedCredits = 9;
+  const match = matchOn(state);
+  for (const role of ROLES) {
+    const corp = sees(match, role).side("corp") as SideView & { scoreArea: Array<string | { id?: string }> };
+    const shown = corp.scoreArea.map((entry) => (typeof entry === "string" ? entry : entry.id));
+    assert.deepEqual(
+      corp.creditsOnCards.map(({ cardId, hostedCredits }) => [cardId, hostedCredits]),
+      [[shown[0], 9]],
+      role,
+    );
+  }
+});

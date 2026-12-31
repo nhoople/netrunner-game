@@ -1722,7 +1722,9 @@ function spectatorView(state: GameState, hidden: HiddenCards): unknown {
           ...(hostedCards.length ? { hostedCards } : {}),
         };
       }),
-      scoreArea: seat.scoreArea.map((id) => visibleFace(state.cards[id], hidden)).filter((face) => face.title),
+      scoreArea: seat.scoreArea
+        .map((id) => ({ id, ...visibleFace(state.cards[id], hidden) }))
+        .filter((face) => face.title),
       discardPileFaceup: p.discardPile
         .filter((id) => state.cards[id]?.faceup)
         .map((id) => state.cards[id]?.title)
@@ -1900,8 +1902,10 @@ export function describeIntent(
       return viewer === "corp" || viewer === "spectator" || viewer === "log"
         ? "Bid in secret"
         : `Bid ${intent.amount}¢`;
+    // Some cards have the Corp guess the Runner's bid instead, spending nothing.
     case "psi_corp_bid":
-      return `Bid ${intent.amount}¢`;
+      if (offeredOn.psi?.corpGuess === "parity") return intent.amount % 2 === 0 ? "Guess even" : "Guess odd";
+      return `${offeredOn.psi?.corpGuess ? "Guess" : "Bid"} ${intent.amount}¢`;
     case "basic_trash_resource":
       return resourceTrashLabel(`Trash ${name}`, basicTrashResourceCost(offeredOn, intent.cardId));
     case "basic_install": {
