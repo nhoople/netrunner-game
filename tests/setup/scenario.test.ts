@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import type { GameState } from "netrunner-engine";
+import { getPublicView, type GameState } from "netrunner-engine";
 import { learnToPlaySetup, matchSetupFromBody, setupForOpening } from "../../src/setup/decks.js";
 import { loadDurableMatches, saveDurableMatch } from "../../src/records/durable.js";
 import { createMatch, forgetMatch, type Match } from "../../src/match/match.js";
@@ -267,4 +267,17 @@ test("the Runner seat is offered Net Shield against Ronin's net damage on the Co
     "once per turn",
   );
   forgetMatch(match.id);
+});
+
+test("a scenario's identity gives the Runner the link it is worth (CR 2.9.2, 10.7.1)", () => {
+  const link = (identity: string): number => {
+    const scenario = structuredClone(SAMPLE);
+    scenario.runner.identity = identity;
+    const checked = checkScenario(scenario);
+    if (!checked.ok) throw new Error(checked.error);
+    const state = scenarioSetup(checked.scenario, 1)();
+    return getPublicView(state, "runner").self.link;
+  };
+  assert.equal(link("sunny-lebeau-security-specialist"), 2);
+  assert.equal(link("the-catalyst-convention-breaker"), 0);
 });

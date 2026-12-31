@@ -9,20 +9,27 @@ import {
   abilityFirePaused,
   applyIntent,
   autoWalk,
+  basicRemoveTagCreditCost,
+  basicTrashResourceCost,
+  breakActionPrice,
+  corpInstallCostToPay,
   createGame,
-  effectiveEventPlayCost,
   fromSeatRefs,
-  effectiveOperationExtraClicks,
   getPublicView,
   hiddenCards,
   hostedCardViews,
   keySeatRefs,
-  operationAndEventPlayCostIncreaseTotal,
+  playActionPrice,
   queryLegality,
+  rezActionPrice,
+  runActionPrice,
+  runnerInstallCostToPay,
+  runnerTrashCostForCard,
   seatPayload,
   seatRefs,
   STEPS,
   toSeatRefs,
+  withGripTrashDiscount,
   type GameEvent,
   type GameState,
   type HiddenCards,
@@ -1697,6 +1704,8 @@ function spectatorView(state: GameState, hidden: HiddenCards): unknown {
       link: seat.link,
       badPublicity: side === "corp" ? (p.badPublicity ?? 0) : undefined,
       playArea: seat.playArea,
+      // Credits on cards are open, and who may spend them is read from the cards (CR 1.10.4, 10.2.3a).
+      creditsOnCards: seat.creditsOnCards,
       installed: seat.installed.map((id) => {
         const card = state.cards[id];
         const face = visibleFace(card, hidden);
@@ -1730,6 +1739,9 @@ function spectatorView(state: GameState, hidden: HiddenCards): unknown {
     winner: view.winner,
     badPublicity: state.corp.badPublicity ?? 0,
     badPublicityFund: view.badPublicityFund,
+    // Qianju PT's wait and the bids shown are open information (CR 10.2.3a, 10.14.4).
+    tagsPreventedNextTime: view.tagsPreventedNextTime,
+    revealedBids: view.revealedBids,
     // The run, its server and phase, is open information (CR 10.2.3a); a card
     // in it the spectator may not see is taken out by `seatPayload`.
     run: view.run,
@@ -1758,6 +1770,7 @@ function spectatorView(state: GameState, hidden: HiddenCards): unknown {
           ...(slot.strength != null ? { strength: slot.strength } : {}),
           ...advancementField(slot.advancementCounters),
           ...hostedField(card),
+          recurringCredits: slot.recurringCredits,
           ...(hostedCards.length ? { hostedCards } : {}),
         };
       }),
@@ -1769,6 +1782,7 @@ function spectatorView(state: GameState, hidden: HiddenCards): unknown {
           ...visibleFace(card, hidden),
           ...advancementField(slot.advancementCounters),
           ...hostedField(card),
+          recurringCredits: slot.recurringCredits,
           ...(hostedCards.length ? { hostedCards } : {}),
         };
       }),
@@ -1857,7 +1871,9 @@ function withCard(title: string | undefined, text: string): string {
 
 /**
  * `offeredOn` is the board the intent was offered on, when `state` is the
- * board after it. What an install trashes is read from the earlier board.
+ * board after it. What an install trashes, and every price, is read from the
+ * earlier board: paying can change the price of the same thing next time.
+ * The prices come from the engine, which charges them (CR 1.16.10b).
  */
 export function describeIntent(
   state: GameState,
@@ -1878,38 +1894,38 @@ export function describeIntent(
       return priced("Gain 1 credit", 1, 0);
     case "basic_draw":
       return priced("Draw 1 card", 1, 0);
+    // The Runner's bid is selected first and stays secret until the Corp's is
+    // in; both are then revealed at once (CR 10.14.2, 10.14.6c, 10.2.2a).
+    case "psi_runner_bid":
+      return viewer === "corp" || viewer === "spectator" || viewer === "log"
+        ? "Bid in secret"
+        : `Bid ${intent.amount}¢`;
+    case "psi_corp_bid":
+      return `Bid ${intent.amount}¢`;
     case "basic_trash_resource":
-      return priced(`Trash ${name}`, 1, 0);
+      return resourceTrashLabel(`Trash ${name}`, basicTrashResourceCost(offeredOn, intent.cardId));
     case "basic_install": {
-      const card = state.cards[intent.cardId];
       const label = `Install ${name} ${installWhere(intent.destination)}`.trim();
-      return priced(`${label}${installTrashNote(offeredOn, intent, viewer)}`, 1, card?.installCost ?? 0);
+      return installLabel(`${label}${installTrashNote(offeredOn, intent, viewer)}`, offeredOn, intent, hidden);
     }
-    case "basic_run":
-      return priced(`Run ${serverName(intent.serverId)}`, 1, 0);
+    case "basic_run": {
+      const { clicks, credits, more } = runActionPrice(offeredOn, intent.serverId);
+      return priced(`Run ${serverName(intent.serverId)}`, clicks, credits, more);
+    }
     case "basic_remove_tag":
-      return priced("Remove 1 tag", 1, 2);
-    case "play_event": {
-      const card = state.cards[intent.cardId];
-      const extra =
-        typeof card?.playAdditionalClicks === "number" ? card.playAdditionalClicks : card?.playAdditionalClick ? 1 : 0;
-      const credits = card ? effectiveEventPlayCost(state, card.playCost, card) : 0;
-      return priced(`Play ${name}${onServer(intent)}`, 1 + extra, credits);
-    }
-    case "play_operation": {
-      const card = state.cards[intent.cardId];
-      const extra = card ? effectiveOperationExtraClicks(state, card) : 0;
-      const credits = card ? (card.playCost ?? 0) + operationAndEventPlayCostIncreaseTotal(state) : 0;
-      return priced(`Play ${name}`, 1 + extra, credits);
-    }
+      return priced("Remove 1 tag", 1, basicRemoveTagCreditCost(offeredOn));
+    case "play_event":
+      return playLabel(`Play ${name}${onServer(intent)}`, offeredOn, intent, hidden);
+    case "play_operation":
+      return playLabel(`Play ${name}`, offeredOn, intent, hidden);
     case "advance":
       return priced(`Advance ${name}`, 1, 1);
     case "score_agenda":
       return `Score ${name}`;
     case "rez_ice":
     case "rez_asset": {
-      const card = state.cards[intent.cardId];
-      return priced(`Rez ${name}`, 0, card?.rezCost ?? 0);
+      const { credits, more } = rezActionPrice(offeredOn, intent.cardId);
+      return priced(`Rez ${name}`, 0, credits, more);
     }
     case "use_paid_ability": {
       const card = state.cards[intent.cardId];
@@ -1920,7 +1936,7 @@ export function describeIntent(
       const text = where && !label.toLowerCase().includes(where.trim().toLowerCase()) ? `${label}${where}` : label;
       return withCard(
         hidden ? undefined : card?.title,
-        describeAbility(text, ability && card ? abilityCost(ability, state, card) : {}),
+        describeAbility(text, ability && card ? abilityCost(ability, offeredOn, offeredOn.cards[card.id]) : {}),
       );
     }
     case "use_identity_ability": {
@@ -1932,7 +1948,10 @@ export function describeIntent(
         : state.cards[state.runner.identityId];
       return withCard(
         seenTitle(state, source?.id, hidden) === "a card" ? undefined : source?.title,
-        describeAbility(identity?.label ?? "Identity ability", identity ? abilityCost(identity, state, source) : {}),
+        describeAbility(
+          identity?.label ?? "Identity ability",
+          identity ? abilityCost(identity, offeredOn, source) : {},
+        ),
       );
     }
     case "choose_option": {
@@ -1955,7 +1974,7 @@ export function describeIntent(
       return priced(
         `Break subroutine ${intent.subIndex + 1} with ${seenTitle(state, breaker?.id, hidden)}`,
         0,
-        breaker?.breaker?.breakCredits ?? 0,
+        breakActionPrice(offeredOn, intent.breakerId),
       );
     }
     case "break_bioroid_subroutine":
@@ -1983,10 +2002,8 @@ export function describeIntent(
       return "Pass (mid-access)";
     case "steal_agenda":
       return `Steal ${name}`;
-    case "trash_accessed": {
-      const card = state.cards[intent.cardId];
-      return priced(`Trash ${name}`, 0, card?.trashCost ?? 0);
-    }
+    case "trash_accessed":
+      return priced(`Trash ${name}`, 0, runnerTrashCostForCard(offeredOn, intent.cardId));
     case "discard_to_hand_size":
       return "Discard to hand size";
     case "resolve_sabotage":
@@ -2052,6 +2069,52 @@ function priced(label: string, clicks: number, credits: number, extra: string[] 
   if (credits > 0 || (clicks === 0 && extra.length === 0)) parts.push(`${credits}¢`);
   parts.push(...extra);
   return `${label} — ${parts.join(", ")}`;
+}
+
+/** The basic action to install, with every change and additional cost there (CR 8.5.11, 8.5.11a). */
+function installLabel(
+  label: string,
+  offeredOn: GameState,
+  intent: Extract<Intent, { type: "basic_install" }>,
+  hidden?: HiddenCards,
+): string {
+  const { cardId, destination } = intent;
+  if (offeredOn.cards[cardId]?.side === "corp") {
+    const server = destination.kind === "protect" || destination.kind === "remote_root" ? destination.serverId : null;
+    const credits = corpInstallCostToPay(offeredOn, cardId, server);
+    // Each ice trashed first lowers the cost, and which ones is asked next (CR 8.5.6b, 8.5.11a).
+    if (intent.trashFirst && credits > 0) return priced(label, 1, 0, [`up to ${credits}¢`]);
+    return priced(label, 1, credits);
+  }
+  const grip = intent.trashGripForDiscountCardId;
+  const board = grip ? withGripTrashDiscount(offeredOn) : offeredOn;
+  return priced(label, 1, runnerInstallCostToPay(board, cardId, destination), gripTrash(offeredOn, grip, hidden));
+}
+
+/** A play with its additional costs (CR 1.16.10b). An X is chosen as the cost is paid (CR 8.6.2a). */
+function playLabel(
+  label: string,
+  offeredOn: GameState,
+  intent: Extract<Intent, { type: "play_event" | "play_operation" }>,
+  hidden?: HiddenCards,
+): string {
+  const grip = intent.type === "play_event" ? intent.trashGripForDiscountCardId : undefined;
+  const { clicks, credits, plusX, more } = playActionPrice(offeredOn, intent.cardId, grip);
+  const extra = [...more, ...gripTrash(offeredOn, grip, hidden)];
+  if (!plusX) return priced(label, clicks, credits, extra);
+  return priced(label, clicks, 0, [credits > 0 ? `X + ${credits}¢` : "X¢", ...extra]);
+}
+
+/** Patchwork's trash, which its discount asks for: the grip card named only to who may see it (CR 10.2.2a). */
+function gripTrash(offeredOn: GameState, cardId: string | undefined, hidden?: HiddenCards): string[] {
+  return cardId ? [`trash ${seenTitle(offeredOn, cardId, hidden)} from the grip`] : [];
+}
+
+/** The basic action to trash a resource, with its additional costs (CR 5.2.6g). */
+function resourceTrashLabel(label: string, cost: ReturnType<typeof basicTrashResourceCost>): string {
+  const cards = cost.trashFromHq ?? 0;
+  const extra = cards > 0 ? [`trash ${cards} ${cards === 1 ? "card" : "cards"} from HQ`] : [];
+  return priced(label, cost.clicks ?? 0, cost.credits ?? 0, extra);
 }
 
 function describeAbility(
