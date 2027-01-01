@@ -41,8 +41,11 @@ export interface SlotFace {
   recurring?: number;
 }
 
-interface InstallingFace extends SlotFace {
+interface SidedFace extends SlotFace {
   side: "corp" | "runner";
+}
+
+interface InstallingFace extends SidedFace {
   facedown: boolean;
 }
 
@@ -87,6 +90,11 @@ export interface BoardModel {
    * snapshot gives it (CR 10.2.2a, 10.2.3b).
    */
   beingInstalled: InstallingFace[];
+  /**
+   * Events and operations in play with credits on them (Overclock). Every seat
+   * sees the card and its credits (CR 1.9.5a, 8.6.7a, 10.2.3a).
+   */
+  playedWithCredits: SidedFace[];
   removed: SlotFace[];
   setAside: SlotFace[];
   badPublicity: number;
@@ -286,6 +294,18 @@ function emptyPile(glossary: Glossary, pile: Pile, side: "corp" | "runner", own:
   };
 }
 
+function isPlayed(card: WireCard, glossary: Glossary): boolean {
+  const type = card.type || (card.id ? glossary[card.id]?.type : undefined);
+  return type === "event" || type === "operation";
+}
+
+function playedWithCreditsOf(pile: Pile, glossary: Glossary, side: "corp" | "runner"): SidedFace[] {
+  return (pile.playArea ?? [])
+    .filter((card) => isPlayed(card, glossary))
+    .map((card) => ({ ...slotFace(withCredits(card, pile), glossary, "Card"), side }))
+    .filter((face) => face.hosted || face.recurring);
+}
+
 /**
  * A play area holds a card being installed and an event or operation being
  * played (CR 8.5.16a, 8.6.7a). Events and operations are played faceup, so a
@@ -293,10 +313,7 @@ function emptyPile(glossary: Glossary, pile: Pile, side: "corp" | "runner", own:
  */
 function beingInstalledOf(pile: Pile, glossary: Glossary, side: "corp" | "runner"): InstallingFace[] {
   return (pile.playArea ?? [])
-    .filter((card) => {
-      const type = card.type || (card.id ? glossary[card.id]?.type : undefined);
-      return type !== "event" && type !== "operation";
-    })
+    .filter((card) => !isPlayed(card, glossary))
     .map((card) => {
       const facedown = card.faceup === false;
       const face = slotFace(card, glossary, "A card (facedown)");
@@ -413,6 +430,10 @@ export function boardModel(snapshot: SeatWire): BoardModel {
     beingInstalled: [
       ...beingInstalledOf(corpPile, glossary, "corp"),
       ...beingInstalledOf(runnerPile, glossary, "runner"),
+    ],
+    playedWithCredits: [
+      ...playedWithCreditsOf(corpPile, glossary, "corp"),
+      ...playedWithCreditsOf(runnerPile, glossary, "runner"),
     ],
     removed: (view.removedFromGame ?? []).map((card) => slotFace(card, glossary, "Card")),
     setAside: (view.setAside ?? []).map((card) => slotFace(card, glossary, "Set aside")),

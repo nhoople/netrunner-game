@@ -1,7 +1,7 @@
 import { For, Show, type JSX } from "solid-js";
 import type { BoardModel, SlotFace } from "./board";
 
-function CardSlot(props: { face: SlotFace }): JSX.Element {
+export function CardSlot(props: { face: SlotFace }): JSX.Element {
   return (
     <div
       class="slot"

@@ -1,6 +1,6 @@
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { boardModel, playsModel, type LegalChoice, type Play, type SeatWire } from "./board";
-import { Table } from "./table";
+import { CardSlot, Table } from "./table";
 
 interface MatchBody {
   matchId?: string;
@@ -241,6 +241,12 @@ function Seat(props: { token: string }) {
                       </div>
                     )}
                   </For>
+                </div>
+              </Show>
+              <Show when={model().playedWithCredits.length > 0}>
+                <h3>Being played</h3>
+                <div class="row">
+                  <For each={model().playedWithCredits}>{(card) => <CardSlot face={card} />}</For>
                 </div>
               </Show>
               <Show when={model().access}>

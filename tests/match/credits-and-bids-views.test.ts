@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { refillRecurringCredits, type GameState, type Intent } from "netrunner-engine";
+import { boardModel, type SeatWire } from "../../client/src/board.js";
 import { createMatch, type Match } from "../../src/match/match.js";
 import { checkScenario, scenarioSetup } from "../../src/setup/scenario.js";
 
@@ -248,4 +249,73 @@ test("every seat and a spectator can match the credits on a scored agenda to its
       role,
     );
   }
+});
+
+test("every seat and a spectator see the credits on a run event while it is active (CR 1.9.5a, 8.6.7a, 10.2.3a)", async () => {
+  const match = matchOn(board("runner", {}, { hand: ["overclock"] }));
+  await submit(match, "runner", (await offer(match, "runner", "Play Overclock")).intent);
+  for (const role of ROLES) {
+    const snapshot = match.snapshotForRole(role) as unknown as SeatWire;
+    assert.deepEqual(
+      boardModel(snapshot).playedWithCredits.map(({ title, hosted, side }) => [title, hosted, side]),
+      [["Overclock", 5, "runner"]],
+      role,
+    );
+  }
+});
+
+test("the log names a played event once a payment from two places is made (CR 8.6.7a, 10.2.3b)", async () => {
+  const state = board("runner", {}, { hand: ["sure-gamble"], installed: [{ card: "prepaid-voicepad" }] });
+  refillRecurringCredits(state, "runner");
+  const match = matchOn(state);
+  await submit(match, "runner", (await offer(match, "runner", "Play Sure Gamble")).intent);
+  for (const role of ["corp", "spectator"] as const) assert.doesNotMatch(lastLine(match, role)!, /Sure Gamble/, role);
+  const answer = seen(match, "runner").legal.find(({ label }) => /\b1 from /.test(label))!;
+  await submit(match, "runner", answer.intent);
+  for (const role of ["corp", "spectator"] as const)
+    assert.match(lastLine(match, role)!, /1 from .*Play Sure Gamble — 1 click, 5¢/, role);
+});
+
+test("the log names a rezzed card once a payment from two places is made (CR 8.1.2e, 10.2.3b)", async () => {
+  const state = board(
+    "corp",
+    {
+      installed: [
+        { card: "mumba-temple", server: "remote-1", rezzed: true },
+        { card: "pad-campaign", server: "remote-2" },
+      ],
+    },
+    {},
+  );
+  refillRecurringCredits(state, "corp");
+  const match = matchOn(state);
+  await submit(match, "corp", (await offer(match, "corp", "Draw 1 card")).intent);
+  await submit(match, "corp", (await offer(match, "corp", "Rez PAD Campaign")).intent);
+  for (const role of ["runner", "spectator"] as const) assert.doesNotMatch(lastLine(match, role)!, /PAD/, role);
+  const answer = seen(match, "corp").legal.find(({ label }) => /\b1 from /.test(label))!;
+  await submit(match, "corp", answer.intent);
+  for (const role of ["runner", "spectator"] as const)
+    assert.match(lastLine(match, role)!, /1 from .*Rez PAD Campaign — 2¢/, role);
+});
+
+test("the log never names a facedown card whose install is paid from two places (CR 8.1.4a, 10.2.2a)", async () => {
+  const state = board(
+    "corp",
+    {
+      hand: ["enigma"],
+      installed: [
+        { card: "the-root", server: "remote-1", rezzed: true },
+        { card: "ice-wall", server: "hq" },
+      ],
+    },
+    {},
+  );
+  refillRecurringCredits(state, "corp");
+  const match = matchOn(state);
+  await submit(match, "corp", (await offer(match, "corp", "Install Enigma protecting HQ —")).intent);
+  const answer = seen(match, "corp").legal.find(({ label }) => /\b1 from /.test(label))!;
+  await submit(match, "corp", answer.intent);
+  assert.equal(sees(match, "corp").view.servers.find(({ id }) => id === "hq")!.ice.length, 2);
+  for (const role of ["runner", "spectator"] as const)
+    assert.doesNotMatch(JSON.stringify(seen(match, role).log), /Enigma/, role);
 });

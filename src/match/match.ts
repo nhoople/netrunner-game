@@ -508,13 +508,13 @@ export class Match {
           ? `${seatLabel(seat)}${shown}`
           : // A spectator whose own view hid the count reads the same line
             // for every pick, whatever the other seat was shown (CR 10.2.2b).
-            `${seatLabel(seat)}: ${legal.action.type === "choose_option" && countCollapsed(offeredOn, "spectator") ? "Choose a hidden card" : (hiddenPick ?? describeIntent(this.state, legal.action, "spectator", offeredOn))}${shown}`,
+            `${seatLabel(seat)}: ${legal.action.type === "choose_option" && countCollapsed(offeredOn, "spectator") ? "Choose a hidden card" : (hiddenPick ?? describeIntent(this.state, legal.action, "spectator", offeredOn))}${paidForSince(offeredOn, this.state, "spectator")}${shown}`,
         ...(privatePick || hiddenPick
           ? {}
           : {
               // The other seat may see more than a spectator: its own facedown
               // cards (CR 1.21.2a, 10.2.3b).
-              opponentSummary: `${seatLabel(seat)}: ${describeIntent(this.state, legal.action, seat === "corp" ? "runner" : "corp", offeredOn)}${shown}`,
+              opponentSummary: `${seatLabel(seat)}: ${describeIntent(this.state, legal.action, seat === "corp" ? "runner" : "corp", offeredOn)}${paidForSince(offeredOn, this.state, seat === "corp" ? "runner" : "corp")}${shown}`,
             }),
         ...(legal.action.type === "access_card" && accessEvent && accessedInstalled(accessEvent)
           ? { corpSummary: `${seatLabel(seat)}: ${accessedLabel(this.state, accessEvent.card)}${shown}` }
@@ -1651,6 +1651,31 @@ function engineView(state: GameState, viewer: Seat | "spectator"): PublicView {
 }
 
 /** A seat's view: the engine's `getPublicView` for that seat, with the table's extras. */
+/**
+ * The credits on `side`'s cards. While a run lasts, the engine counts the
+ * credits on the card that began it (Overclock) on the run: they are on that
+ * card, and open to every seat (CR 1.9.5a, 10.2.3a).
+ */
+function creditsOnCards(
+  state: GameState,
+  side: Seat,
+  onCards: PublicView["self"]["creditsOnCards"],
+  hidden: HiddenCards,
+): PublicView["self"]["creditsOnCards"] {
+  const cardId = state.run?.runSourceId;
+  const credits = state.run?.eventCredits;
+  if (side !== "runner" || !cardId || !credits || seenTitle(state, cardId, hidden) === "a card") return onCards;
+  const there = onCards.find((entry) => entry.cardId === cardId);
+  return [
+    ...onCards.filter((entry) => entry !== there),
+    {
+      cardId,
+      hostedCredits: (there?.hostedCredits ?? 0) + credits,
+      recurringCredits: there?.recurringCredits ?? null,
+    },
+  ];
+}
+
 function seatView(state: GameState, role: Seat, hidden: HiddenCards) {
   const view = engineView(state, role);
   const self = role === "corp" ? state.corp : state.runner;
@@ -1666,12 +1691,14 @@ function seatView(state: GameState, role: Seat, hidden: HiddenCards) {
       ...view.self,
       discardPileTop: discardPileTop(state, self.discardPile),
       installed: decorateInstalledIds(state, view.self.installed, hidden),
+      creditsOnCards: creditsOnCards(state, role, view.self.creditsOnCards, hidden),
     },
     opponent: {
       ...view.opponent,
       discardPileCount: opponent.discardPile.length,
       discardPileTop: discardPileTop(state, opponent.discardPile),
       installed: decorateInstalledIds(state, view.opponent.installed, hidden),
+      creditsOnCards: creditsOnCards(state, role === "corp" ? "runner" : "corp", view.opponent.creditsOnCards, hidden),
     },
     badPublicity: state.corp.badPublicity ?? 0,
     badPublicityFund: view.badPublicityFund,
@@ -1705,7 +1732,7 @@ function spectatorView(state: GameState, hidden: HiddenCards): unknown {
       badPublicity: side === "corp" ? (p.badPublicity ?? 0) : undefined,
       playArea: seat.playArea,
       // Credits on cards are open, and who may spend them is read from the cards (CR 1.10.4, 10.2.3a).
-      creditsOnCards: seat.creditsOnCards,
+      creditsOnCards: creditsOnCards(state, side, seat.creditsOnCards, hidden),
       installed: seat.installed.map((id) => {
         const card = state.cards[id];
         const face = visibleFace(card, hidden);
@@ -1869,6 +1896,22 @@ function grantingCardId(state: GameState, intent: Intent): string | undefined {
 function withCard(title: string | undefined, text: string): string {
   if (!title || text.toLowerCase().includes(title.toLowerCase())) return text;
   return `${title}: ${text}`;
+}
+
+/**
+ * What a payment's last answer paid for, when `reader` can see more of it now
+ * than when the payer was asked. The action's own line was written while the
+ * card was still hidden; paying for it turned the card faceup or played it
+ * (CR 8.1.2e, 8.6.7a, 10.2.3b). Empty while the action still waits, when it
+ * could not be completed, and when its card stays hidden (CR 10.2.2a).
+ */
+function paidForSince(offeredOn: GameState, state: GameState, reader: ViewerRole): string {
+  let cost = offeredOn.pendingCost;
+  // The answer to a cost's question can itself wait for a payment.
+  while (cost?.action.type === "choose_option") cost = cost.credits?.cost;
+  if (!cost) return "";
+  const now = describeIntent(state, cost.action, reader, offeredOn);
+  return now === describeIntent(offeredOn, cost.action, reader) ? "" : ` · ${now}`;
 }
 
 /**
