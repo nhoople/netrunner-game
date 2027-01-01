@@ -319,3 +319,62 @@ test("the log never names a facedown card whose install is paid from two places 
   for (const role of ["runner", "spectator"] as const)
     assert.doesNotMatch(JSON.stringify(seen(match, role).log), /Enigma/, role);
 });
+
+/** Answer `seat`'s open question with the first option that fits, until it has no more. */
+async function answerAll(match: Match, seat: Seat, prefer: RegExp) {
+  for (let step = 0; step < 8; step += 1) {
+    const open = seen(match, seat).legal.filter(({ intent }) => intent.type === "choose_option");
+    if (!open.length) return;
+    await submit(match, seat, (open.find(({ label }) => prefer.test(label)) ?? open[0]!).intent);
+  }
+}
+
+test("the log names a played event once its player has picked the cards it costs (CR 8.6.7a, 10.2.3b)", async () => {
+  const match = matchOn(
+    board("runner", {}, { hand: ["moshing", "sure-gamble", "cleaver", "corroder", "diesel", "gordian-blade"] }),
+  );
+  await submit(match, "runner", (await offer(match, "runner", "Play Moshing")).intent);
+  for (const role of ["corp", "spectator"] as const) assert.doesNotMatch(lastLine(match, role)!, /Moshing/, role);
+  await answerAll(match, "runner", /./);
+  for (const role of ["corp", "spectator"] as const) {
+    const named = seen(match, role).log.filter(({ summary }) => /Play Moshing/.test(summary));
+    assert.equal(named.length, 1, `${role}: ${JSON.stringify(seen(match, role).log.map(({ summary }) => summary))}`);
+  }
+});
+
+test("the Runner reads what the Corp rezzed when the Runner answers the payment question (CR 8.1.2e, 10.2.3b)", async () => {
+  const match = matchOn(
+    board(
+      "runner",
+      { identity: "spark-agency-worldswide-reach", installed: [{ card: "pad-campaign", server: "remote-1" }] },
+      { hand: ["stimhack"] },
+    ),
+  );
+  await submit(match, "runner", (await offer(match, "runner", "Play Stimhack on HQ")).intent);
+  await submit(match, "corp", (await offer(match, "corp", "Rez PAD Campaign")).intent);
+  for (const role of ["runner", "spectator"] as const) assert.doesNotMatch(lastLine(match, role)!, /PAD/, role);
+  const answer = seen(match, "runner").legal.find(({ label }) => /\b1 from /.test(label))!;
+  await submit(match, "runner", answer.intent);
+  for (const role of ["runner", "spectator"] as const)
+    assert.match(lastLine(match, role)!, /1 from .*Rez PAD Campaign — 2¢/, role);
+});
+
+test("the log does not repeat an ability whose card went back to the grip to pay for it (CR 10.2.2a)", async () => {
+  const match = matchOn(
+    board(
+      "runner",
+      { installed: [{ card: "enigma", server: "hq", rezzed: true }] },
+      { hand: ["overclock"], installed: [{ card: "peregrine" }] },
+    ),
+  );
+  await submit(match, "runner", (await offer(match, "runner", "Play Overclock on HQ")).intent);
+  for (const sub of [1, 2]) {
+    await submit(match, "runner", (await offer(match, "runner", `Break subroutine ${sub} with Peregrine`)).intent);
+    await answerAll(match, "runner", /\b1 from /);
+  }
+  await submit(match, "runner", (await offer(match, "runner", "Peregrine: ")).intent);
+  const answer = seen(match, "runner").legal.find(({ label }) => /\b1 from /.test(label))!;
+  await submit(match, "runner", answer.intent);
+  for (const role of ["corp", "spectator"] as const)
+    assert.match(lastLine(match, role)!, /^Runner: [^·]*\b1 from [^·]*$/, role);
+});

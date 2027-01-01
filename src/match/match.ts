@@ -493,28 +493,34 @@ export class Match {
       // A revealed card is shown to all players (CR 1.21.3), so every
       // reader of the log gets the same line.
       const shown = revealedSince(this.state, revealsBefore);
+      const other: Seat = seat === "corp" ? "runner" : "corp";
+      const paidFor = {
+        own: paidForSince(offeredOn, this.state, seat),
+        other: paidForSince(offeredOn, this.state, other),
+        spectator: paidForSince(offeredOn, this.state, "spectator"),
+      };
       this.appendLog({
         seat,
         kind: "intent",
         intent: legal.action,
         intentId,
         ok: true,
-        summary: `${revealed}${shown}`,
+        summary: `${revealed}${paidFor.own}${shown}`,
         // A pick the other seat may not know was asked shows only what it
-        // revealed, if anything (CR 1.21.3, 10.2.2a).
-        ...(privatePick && !shown ? { seatOnly: true as const } : {}),
+        // revealed or paid for, if anything (CR 1.21.3, 8.6.7a, 10.2.2a).
+        ...(privatePick && !shown && !paidFor.spectator ? { seatOnly: true as const } : {}),
         ...(!privatePick && spectatorsNotAsked && !shown ? { notForSpectators: true as const } : {}),
         publicSummary: privatePick
-          ? `${seatLabel(seat)}${shown}`
+          ? `${seatLabel(seat)}${paidFor.spectator}${shown}`
           : // A spectator whose own view hid the count reads the same line
             // for every pick, whatever the other seat was shown (CR 10.2.2b).
-            `${seatLabel(seat)}: ${legal.action.type === "choose_option" && countCollapsed(offeredOn, "spectator") ? "Choose a hidden card" : (hiddenPick ?? describeIntent(this.state, legal.action, "spectator", offeredOn))}${paidForSince(offeredOn, this.state, "spectator")}${shown}`,
+            `${seatLabel(seat)}: ${legal.action.type === "choose_option" && countCollapsed(offeredOn, "spectator") ? "Choose a hidden card" : (hiddenPick ?? describeIntent(this.state, legal.action, "spectator", offeredOn))}${paidFor.spectator}${shown}`,
         ...(privatePick || hiddenPick
           ? {}
           : {
               // The other seat may see more than a spectator: its own facedown
               // cards (CR 1.21.2a, 10.2.3b).
-              opponentSummary: `${seatLabel(seat)}: ${describeIntent(this.state, legal.action, seat === "corp" ? "runner" : "corp", offeredOn)}${paidForSince(offeredOn, this.state, seat === "corp" ? "runner" : "corp")}${shown}`,
+              opponentSummary: `${seatLabel(seat)}: ${describeIntent(this.state, legal.action, other, offeredOn)}${paidFor.other}${shown}`,
             }),
         ...(legal.action.type === "access_card" && accessEvent && accessedInstalled(accessEvent)
           ? { corpSummary: `${seatLabel(seat)}: ${accessedLabel(this.state, accessEvent.card)}${shown}` }
@@ -1903,13 +1909,20 @@ function withCard(title: string | undefined, text: string): string {
  * than when the payer was asked. The action's own line was written while the
  * card was still hidden; paying for it turned the card faceup or played it
  * (CR 8.1.2e, 8.6.7a, 10.2.3b). Empty while the action still waits, when it
- * could not be completed, and when its card stays hidden (CR 10.2.2a).
+ * could not be completed, and when its card stays hidden or goes out of the
+ * reader's sight, as one returned to the grip to pay does (CR 10.2.2a).
  */
 function paidForSince(offeredOn: GameState, state: GameState, reader: ViewerRole): string {
   let cost = offeredOn.pendingCost;
   // The answer to a cost's question can itself wait for a payment.
   while (cost?.action.type === "choose_option") cost = cost.credits?.cost;
   if (!cost) return "";
+  const cards = Object.values(cost.action)
+    .flat()
+    .filter((id) => typeof id === "string" && id in state.cards);
+  const before = hiddenFor(offeredOn, reader).face;
+  const after = hiddenFor(state, reader).face;
+  if (cards.some((id) => !before.has(id) && after.has(id))) return "";
   const now = describeIntent(state, cost.action, reader, offeredOn);
   return now === describeIntent(offeredOn, cost.action, reader) ? "" : ` · ${now}`;
 }
