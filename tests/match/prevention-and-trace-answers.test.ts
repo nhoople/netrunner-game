@@ -116,3 +116,30 @@ test("hosting an accessed card on Cupellation shows its 1 credit cost (CR 1.16.1
   const host: Intent = { type: "access_host_non_agenda_faceup", cardId: "root-pad-campaign" };
   assert.equal(describeIntent(state, host, "runner"), "Host PAD Campaign faceup — 1¢");
 });
+
+test("the log names Harbinger to every reader, though using it turns it facedown (CR 1.21.1, 10.2.3b)", () => {
+  const before = atCorpAction(["harbinger"]);
+  const after = structuredClone(before);
+  after.cards["rig-harbinger"]!.faceup = false;
+  const use: Intent = { type: "trigger_pending_trash_interrupt", cardId: "rig-harbinger" };
+  for (const reader of ["runner", "corp", "spectator", "log"] as const) {
+    assert.equal(describeIntent(after, use, reader, before), "Use Harbinger", reader);
+  }
+});
+
+test("the Corp reads which card would be exposed, and the others do not (CR 1.21.2a, 10.2.2b)", () => {
+  const state = atCorpAction([], ["pad-campaign"]);
+  const card = state.cards["root-pad-campaign"]!;
+  card.rezzed = false;
+  card.faceup = false;
+  state.pendingExpose = { cardId: card.id, phase: "interrupt" };
+  const accept: Intent = { type: "accept_expose" };
+  assert.equal(describeIntent(state, accept, "corp"), "Let PAD Campaign be exposed");
+  for (const reader of ["runner", "spectator", "log"] as const) {
+    assert.equal(describeIntent(state, accept, reader), "Let a card be exposed", reader);
+  }
+  // Once it is exposed, the others' log lines still describe the move as it was offered.
+  const exposed = structuredClone(state);
+  exposed.cards[card.id]!.faceup = true;
+  assert.equal(describeIntent(exposed, accept, "runner", state), "Let a card be exposed");
+});

@@ -2091,11 +2091,13 @@ export function describeIntent(
     case "accept_end_the_run":
       return "Let the run end";
     case "accept_expose":
-      return "Let the card be exposed";
+      // The Corp may look at its own facedown card (CR 1.21.2a); the Runner reads "a card".
+      return `Let ${seenTitle(offeredOn, offeredOn.pendingExpose?.cardId, viewer && hiddenFor(offeredOn, viewer))} be exposed`;
     case "accept_installed_trash":
       return "Don't prevent the trash";
     case "trigger_pending_trash_interrupt":
-      return `Use ${name}`;
+      // Harbinger turns facedown as it is used: every reader saw it faceup (CR 1.21.1).
+      return `Use ${seenTitle(offeredOn, intent.cardId, viewer && hiddenFor(offeredOn, viewer))}`;
     // A trace: each player spends in turn, then the two are compared (CR 10.8.6).
     case "boost_trace":
       return `Spend ${intent.credits}¢ on the trace (strength ${traceStrength(offeredOn) + intent.credits})`;
