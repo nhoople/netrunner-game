@@ -336,7 +336,7 @@ export class Match {
   /** What the last applied intent changed. Null until one applies; a restore clears it. */
   private lastChanges: BoardChanges | null = null;
   private queue: Promise<void> = Promise.resolve();
-  private readonly onRecord?: (match: Match) => void;
+  private readonly onRecord: ((match: Match) => void) | undefined;
 
   constructor(options: CreateMatchOptions = {}) {
     this.id = options.id ?? randomBytes(9).toString("base64url");
@@ -352,9 +352,8 @@ export class Match {
     this.onRecord = options.onRecord;
     this.scenario = options.scenario === true;
     this.opening = options.opening ?? null;
-    const setup = options.setup;
     this.state = createGame({
-      setup,
+      ...(options.setup ? { setup: options.setup } : {}),
       agendaPointsToWin: 6,
       stopAfterFirstCycle: false,
       // The engine's text log: no seat, record or page reads it, and it grows

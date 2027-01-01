@@ -14,9 +14,12 @@
     "resolveJsonModule": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
-    "noFallthroughCasesInSwitch": true
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitReturns": true,
+    "noImplicitOverride": true,
+    "exactOptionalPropertyTypes": true
   },
-  "include": ["src/**/*", "tests/**/*"],
+  "include": ["src/**/*", "tests/**/*", "scripts/**/*.ts"],
   // Each has its own tsconfig with bundler resolution and DOM libs, not this
   // NodeNext config: tests/browser (typecheck:browser), and tests/client,
   // which imports client source and so uses the product client's settings

@@ -53,8 +53,7 @@ function Lobby() {
     setBusy(true);
     const res = await fetch("/matches", {
       method: "POST",
-      headers: payload ? { "content-type": "application/json" } : undefined,
-      body: payload ? JSON.stringify(payload) : undefined,
+      ...(payload ? { headers: { "content-type": "application/json" }, body: JSON.stringify(payload) } : {}),
     });
     const body = (await res.json()) as MatchBody;
     setBusy(false);

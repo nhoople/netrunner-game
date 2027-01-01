@@ -54,7 +54,7 @@ export function cardIr(card: IrCard): CardIr[] {
 
 export interface BoardCard {
   id: string;
-  defId?: string;
+  defId?: string | undefined;
   title?: string;
   type?: string;
   zone?: string;

@@ -102,7 +102,7 @@ describe("product board", () => {
         corp: { identity: "Corp" },
         runner: { identityId: "id-r" },
         servers: [],
-      } as SeatWire["view"] extends infer V ? V : never,
+      },
     };
     assert.equal(boardModel(snapshot).runner.identity.image, image);
   });
