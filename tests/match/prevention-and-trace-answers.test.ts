@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { applyIntent, dealDamage, instantiateCard, startTrace } from "netrunner-engine";
 import type { GameState, Intent } from "netrunner-engine";
-import { createMatch, settleEmptyWindows } from "../../src/match/match.js";
+import { createMatch, describeIntent, settleEmptyWindows } from "../../src/match/match.js";
 import { learnToPlaySetup } from "../../src/setup/decks.js";
 
 /** Both hands kept, the Corp about to act, with these cards in play and 9 credits each. */
@@ -109,4 +109,10 @@ test("the host's automatic passing answers neither a prevention nor a trace (CR 
   trace.runner.credits = 0;
   startTrace(trace, trace.corp.identityId, 2, { op: "do", action: { kind: "gain_credits", side: "corp", amount: 0 } });
   assert.equal(settleEmptyWindows(trace), trace);
+});
+
+test("hosting an accessed card on Cupellation shows its 1 credit cost (CR 1.16.1)", () => {
+  const state = atCorpAction([], ["pad-campaign"]);
+  const host: Intent = { type: "access_host_non_agenda_faceup", cardId: "root-pad-campaign" };
+  assert.equal(describeIntent(state, host, "runner"), "Host PAD Campaign faceup — 1¢");
 });

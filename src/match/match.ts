@@ -2106,7 +2106,8 @@ export function describeIntent(
     case "access_host_agenda_on_film_critic":
       return `Host ${name} on ${seenTitle(state, intent.hostId, hidden)}`;
     case "access_host_non_agenda_faceup":
-      return `Host ${name} faceup`;
+      // Cupellation: "Access → 1[credit]: Host the non-agenda card".
+      return priced(`Host ${name} faceup`, 0, 1);
     default:
       // The pinned engine's Intent type does not include this action yet.
       if ((intent as { type: string }).type === "basic_purge_virus") {
