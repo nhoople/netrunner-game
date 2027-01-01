@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.65",
+  "tag": "v1.148.66",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for CR audit area 15, keywords and credits (engine #1318 to #1343); cards stay at v1.148.10. Credits, costs, tags, bad publicity, link and credit gains each have one place in the engine. A cost is paid in full or not at all, and what it sets off waits until the whole cost is paid. New wire fields: creditsOnCards, recurringCredits, revealedBids and tagsPreventedNextTime. New price functions for labels (playActionPrice, rezActionPrice, breakActionPrice, runActionPrice and others); they do not check the seat, so call them only for a seat that may see the card. state.runner.link is gone: link is counted from the cards in play. After \"yes\" to Comet the Runner may pass even with no event in the grip, so a host must not pass for them there (CR 10.2.2a)."
+  "notes": "Maintenance release for the FX-prevention-windows slice (engine #1345); cards stay at v1.148.10. Every move that answers a prevention question, an expose, a trash, an ended run or a trace, or that hosts an accessed card (Film Critic, Cupellation), names the player who makes it: its actor is corp or runner, no longer system. Damage asks the active player first, then the other, until a player passes after the other has passed (CR 9.2.9c). A trace asks the Corp to spend, then the Runner, then compares (CR 10.8.6c-e). Damage nobody can prevent does not stop to ask. A host must not answer any of these for a player."
 }
