@@ -24,11 +24,13 @@ import {
   rezActionPrice,
   runActionPrice,
   runnerInstallCostToPay,
+  runnerTraceLink,
   runnerTrashCostForCard,
   seatPayload,
   seatRefs,
   STEPS,
   toSeatRefs,
+  traceStrength,
   withGripTrashDiscount,
   type GameEvent,
   type GameState,
@@ -2071,6 +2073,40 @@ export function describeIntent(
       return intent.hqCardIds.length === 0
         ? "Sabotage: trash from the top of R&D"
         : "Sabotage: trash the chosen HQ cards";
+    // Answers to a prevention question, each on the board it was asked on.
+    // Only the one asked may decline (CR 9.2.9c), and either player may be
+    // asked about damage: the Corp's cards change it, the Runner's prevent it.
+    case "accept_damage": {
+      const amount = damageText(offeredOn.pendingDamage);
+      return queryLegality(offeredOn).priority === "corp" ? `Leave ${amount} as it is` : `Don't prevent ${amount}`;
+    }
+    case "prevent_damage":
+      return `Prevent ${intent.amount} of ${damageText(offeredOn.pendingDamage)}`;
+    case "prevent_damage_lose_all_clicks":
+      return `Lose all your clicks to prevent ${damageText(offeredOn.pendingDamage)}`;
+    case "accept_tags": {
+      const tags = offeredOn.pendingTags?.remaining;
+      return tags === undefined ? "Don't prevent the tags" : `Don't prevent the ${tags} ${tags === 1 ? "tag" : "tags"}`;
+    }
+    case "accept_end_the_run":
+      return "Let the run end";
+    case "accept_expose":
+      return "Let the card be exposed";
+    case "accept_installed_trash":
+      return "Don't prevent the trash";
+    case "trigger_pending_trash_interrupt":
+      return `Use ${name}`;
+    // A trace: each player spends in turn, then the two are compared (CR 10.8.6).
+    case "boost_trace":
+      return `Spend ${intent.credits}¢ on the trace (strength ${traceStrength(offeredOn) + intent.credits})`;
+    case "spend_link":
+      return `Spend ${intent.amount}¢ on link (link ${runnerTraceLink(offeredOn) + intent.amount})`;
+    case "resolve_trace":
+      return "Compare trace and link";
+    case "access_host_agenda_on_film_critic":
+      return `Host ${name} on ${seenTitle(state, intent.hostId, hidden)}`;
+    case "access_host_non_agenda_faceup":
+      return `Host ${name} faceup`;
     default:
       // The pinned engine's Intent type does not include this action yet.
       if ((intent as { type: string }).type === "basic_purge_virus") {
@@ -2078,6 +2114,11 @@ export function describeIntent(
       }
       return intent.type.replaceAll("_", " ");
   }
+}
+
+/** "the 1 net damage", for the answers to a prevention question. */
+function damageText(damage: GameState["pendingDamage"]): string {
+  return damage ? `the ${damage.remaining} ${damage.type} damage` : "the damage";
 }
 
 /**
