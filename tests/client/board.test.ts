@@ -199,3 +199,75 @@ describe("product board", () => {
     assert.equal(label({ phase: "run_ends" }), "Run on HQ · Run Ends Phase");
   });
 });
+
+describe("credits and bids on the board", () => {
+  const board = (view: Partial<SeatWire["view"]>) =>
+    boardModel({
+      viewer: "spectator",
+      glossary: {
+        "id-r": { title: "The Catalyst", type: "identity" },
+        "id-c": { title: "The Syndicate", type: "identity" },
+        cyber: { title: "Cyberfeeder", type: "hardware" },
+        kati: { title: "Kati Jones", type: "resource" },
+        dish: { title: "Primary Transmission Dish", type: "asset" },
+        plain: { title: "Cleaver", type: "program" },
+      },
+      view: {
+        corp: { identityId: "id-c" },
+        runner: {
+          identityId: "id-r",
+          installed: ["cyber", "kati", "plain"],
+          creditsOnCards: [
+            { cardId: "cyber", hostedCredits: null, recurringCredits: 1 },
+            { cardId: "kati", hostedCredits: 6, recurringCredits: null },
+            { cardId: "id-r", hostedCredits: 2, recurringCredits: null },
+          ],
+        },
+        servers: [{ id: "remote-1", ice: [], root: [{ id: "dish", rezzed: true, recurringCredits: 3 }] }],
+        ...view,
+      },
+    } as unknown as SeatWire);
+
+  it("shows the recurring and the hosted credits on each card, apart (CR 1.9.5a, 1.10.4, 10.2.3a)", () => {
+    const model = JSON.stringify(board({}));
+    const faces = [...model.matchAll(/\{[^{}]*"title":"[^{}]*\}/g)].map(
+      (match) => JSON.parse(match[0]) as Record<string, unknown>,
+    );
+    const cards = faces.filter((face) => face.title !== "Remote 1" && face.title !== "empty");
+    const credits = Object.fromEntries(cards.map((face) => [face.title, [face.hosted, face.recurring]]));
+    assert.deepEqual(credits, {
+      "The Syndicate": [undefined, undefined],
+      "The Catalyst": [2, undefined],
+      Cyberfeeder: [undefined, 1],
+      "Kati Jones": [6, undefined],
+      Cleaver: [undefined, undefined],
+      "Primary Transmission Dish": [undefined, 3],
+    });
+  });
+
+  it("says what each player bid once both bids are revealed (CR 10.14.4)", () => {
+    assert.equal(board({}).bids, null);
+    assert.equal(board({ revealedBids: null }).bids, null);
+    assert.equal(
+      board({ revealedBids: { runner: 0, corp: 2, corpGuessed: false } }).bids,
+      "Bids revealed: Runner bid 0¢, Corp bid 2¢",
+    );
+    assert.equal(
+      board({ revealedBids: { runner: 1, corp: "even", corpGuessed: true } }).bids,
+      "Bids revealed: Runner bid 1¢, Corp guessed even",
+    );
+  });
+
+  it("says that tags wait to be prevented, and nothing when none do (CR 10.2.3a)", () => {
+    assert.equal(board({}).tagsWaiting, null);
+    assert.equal(board({ tagsPreventedNextTime: 0 }).tagsWaiting, null);
+    assert.equal(
+      board({ tagsPreventedNextTime: 1 }).tagsWaiting,
+      "The next time the Runner would take tags, 1 is prevented",
+    );
+    assert.equal(
+      board({ tagsPreventedNextTime: 2 }).tagsWaiting,
+      "The next time the Runner would take tags, 2 are prevented",
+    );
+  });
+});

@@ -1,6 +1,6 @@
 {
-  "tag": "v1.148.64",
+  "tag": "v1.148.65",
   "repo": "https://github.com/nhoople/netrunner-engine",
   "spec": "file:./deps/netrunner-engine",
-  "notes": "Maintenance release for FX-facedown-upgrades (engine #1312); cards stay at v1.148.10. A facedown Corp card no longer changes what the Runner pays to steal or trash, and other facedown or blanked cards stop acting. When an agenda's own cost to steal asks for a choice, the costs of other cards beside it are now paid too. The number of ice Tenma Line or Metamorph can pick is hidden from the other seats when a facedown ice decides it (optionCountHidden). When no swap is legal because of a facedown ice, the Corp is still asked, with \"No legal swap\" as the only answer. No new wire fields or API."
+  "notes": "Maintenance release for CR audit area 15, keywords and credits (engine #1318 to #1343); cards stay at v1.148.10. Credits, costs, tags, bad publicity, link and credit gains each have one place in the engine. A cost is paid in full or not at all, and what it sets off waits until the whole cost is paid. New wire fields: creditsOnCards, recurringCredits, revealedBids and tagsPreventedNextTime. New price functions for labels (playActionPrice, rezActionPrice, breakActionPrice, runActionPrice and others); they do not check the seat, so call them only for a seat that may see the card. state.runner.link is gone: link is counted from the cards in play. After \"yes\" to Comet the Runner may pass even with no event in the grip, so a host must not pass for them there (CR 10.2.2a)."
 }

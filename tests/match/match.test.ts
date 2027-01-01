@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { applyIntent, autoWalk, HQ_RANDOM_CANDIDATE, instantiateCard, queryLegality } from "netrunner-engine";
 import type { GameState, Intent, ZoneId } from "netrunner-engine";
 import { learnToPlaySetup, mulberry32 } from "../../src/setup/decks.js";
+import { checkScenario, scenarioSetup } from "../../src/setup/scenario.js";
 import { defaultIndex, legalPlacement, type LegalAnchor } from "../../src/match/legal-anchors.js";
 import { openStop } from "../../src/match/open-stops.js";
 import { FUZZ_FORMATS, hiddenFrom, setupFor } from "../../src/visibility/visibility-fuzz.js";
@@ -2614,6 +2615,114 @@ test("a facedown card installed onto a root card stops the Corp in a rez window,
   assert.deepEqual(openStop(state, "corp"), { reason: "facedown_root", cite: "9.2.7c, 9.2.7d" });
   Object.assign(state.cards[pad.id]!, { rezzed: true, faceup: true });
   assert.equal(openStop(state, "corp"), null);
+});
+
+test("after yes to Comet the host waits for the Runner, whether or not the grip holds another event (CR 10.2.2a, 10.2.2b)", () => {
+  // Pass is the Runner's only play when the grip holds no event they can
+  // play. Passing it for them would tell the Corp so.
+  const seen = [
+    ["sure-gamble", "sure-gamble"],
+    ["sure-gamble", "cleaver"],
+  ].map((hand) => {
+    const checked = checkScenario({
+      turn: "runner",
+      start: "action",
+      turnNumber: 2,
+      corp: {
+        identity: "the-syndicate-profit-over-principle",
+        hand: ["hedge-fund"],
+        deck: ["hedge-fund", "hedge-fund", "hedge-fund"],
+      },
+      runner: {
+        identity: "the-catalyst-convention-breaker",
+        credits: 6,
+        clicks: 4,
+        hand,
+        deck: ["cleaver", "cleaver", "cleaver"],
+        installed: [{ card: "comet" }],
+      },
+    });
+    assert.ok(checked.ok, checked.ok ? "" : checked.error);
+    let state = settleEmptyWindows(scenarioSetup(checked.scenario, SEED)());
+    const first = playableNow(state).find((entry) => entry.action.type === "play_event");
+    assert.ok(first, "the Runner may play Sure Gamble");
+    state = hostApply(state, first.action);
+    const yes = playableNow(state).find(
+      (entry) => entry.action.type === "choose_option" && entry.action.optionId === "decl:comet",
+    );
+    assert.ok(yes, "Comet offers another event");
+    state = hostApply(state, yes.action);
+    const plays = playableNow(state).filter((entry) => entry.actor === "runner");
+    return {
+      events: plays.filter((entry) => entry.action.type === "play_event").length,
+      pass: plays.some((entry) => entry.action.type === "pass_window"),
+      stop: openStop(state, "runner"),
+      timingKey: state.timingKey,
+      priority: queryLegality(state).priority,
+    };
+  });
+  const waits = {
+    pass: true,
+    stop: { reason: "second_event", cite: "10.2.2a, 10.2.2b" },
+    timingKey: "runner.takeAction",
+    priority: "runner",
+  };
+  assert.deepEqual(seen, [
+    { events: 1, ...waits },
+    { events: 0, ...waits },
+  ]);
+});
+
+test("yes to Hippo removes it from the game and trashes the ice, and the run goes on (CR 4.9.2, 1.19.1, 6.2.7c)", () => {
+  const checked = checkScenario({
+    turn: "runner",
+    start: "action",
+    turnNumber: 3,
+    corp: {
+      identity: "the-syndicate-profit-over-principle",
+      credits: 0,
+      deck: ["hedge-fund", "hedge-fund", "hedge-fund"],
+      hand: ["hedge-fund"],
+      installed: [{ card: "ice-wall", server: "hq", slot: "ice", rezzed: true }],
+    },
+    runner: {
+      identity: "the-catalyst-convention-breaker",
+      credits: 6,
+      clicks: 4,
+      deck: ["cleaver", "cleaver", "cleaver"],
+      installed: [{ card: "hippo" }, { card: "corroder" }],
+    },
+  });
+  assert.ok(checked.ok, checked.ok ? "" : checked.error);
+  let state = settleEmptyWindows(scenarioSetup(checked.scenario, SEED)());
+  const take = (wanted: (entry: ReturnType<typeof playableNow>[number]) => boolean, what: string) => {
+    const entry = playableNow(state).find(wanted);
+    assert.ok(entry, `${what} is offered`);
+    state = hostApply(state, entry.action);
+  };
+  take(({ action }) => action.type === "basic_run" && action.serverId === "hq", "the run on HQ");
+  for (let step = 0; step < 6 && state.run?.phase !== "encounter_ice"; step += 1) {
+    take(({ action }) => action.type === "pass_window" || action.type === "continue_run", "a pass");
+  }
+  take(({ action }) => action.type === "break_subroutine", "Corroder's break");
+  take(({ action }) => action.type === "choose_option" && action.optionId.includes("hippo"), "Hippo");
+  assert.deepEqual(state.servers.hq.ice, []);
+  assert.ok(state.run, "the run goes on");
+  assert.ok(playableNow(state).length > 0, "a player has a move");
+  for (const viewer of ["corp", "runner", "spectator"] as const) {
+    const match = createMatch({ setup: () => structuredClone(state) });
+    const view = match.snapshotForRole(viewer).view as { removedFromGame: Array<{ title: string }> };
+    assert.deepEqual(
+      view.removedFromGame.map((card) => card.title),
+      ["Hippo"],
+      viewer,
+    );
+  }
+  const archives = Object.values(state.cards)
+    .filter((card) => card.zone === "corp:archives")
+    .map((card) => card.title);
+  assert.deepEqual(archives, ["Ice Wall"]);
+  assert.ok(!Object.values(state.cards).some((card) => card.zone === "runner:heap"));
 });
 
 test("the host never auto-passes an action window (CR 9.2.6b)", () => {

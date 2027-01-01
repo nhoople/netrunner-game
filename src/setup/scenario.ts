@@ -303,7 +303,6 @@ export function scenarioSetup(scenario: Scenario, seed: number): () => GameState
       player.tags = side === "runner" ? (spec.tags ?? 0) : 0;
     }
     state.corp.badPublicity = scenario.corp.badPublicity ?? 0;
-    state.runner.link = state.cards["runner-id"]?.link ?? 0;
     state.nextRemoteNumber = Math.max(0, ...remoteNumbers) + 1;
     seedRng(state, Math.floor(random() * 4294967296));
 

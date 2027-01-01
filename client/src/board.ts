@@ -14,6 +14,8 @@ interface WireCard {
   rezzed?: boolean;
   faceup?: boolean;
   hosted?: number;
+  /** Recurring credits left on a card in a server, open to every seat (CR 1.10.4, 10.2.3a). */
+  recurringCredits?: number | null;
   strength?: number;
 }
 
@@ -36,10 +38,14 @@ export interface SlotFace {
   text?: string;
   rezzed: boolean;
   hosted?: number;
+  recurring?: number;
 }
 
-interface InstallingFace extends SlotFace {
+interface SidedFace extends SlotFace {
   side: "corp" | "runner";
+}
+
+interface InstallingFace extends SidedFace {
   facedown: boolean;
 }
 
@@ -84,10 +90,19 @@ export interface BoardModel {
    * snapshot gives it (CR 10.2.2a, 10.2.3b).
    */
   beingInstalled: InstallingFace[];
+  /**
+   * Events and operations in play with credits on them (Overclock). Every seat
+   * sees the card and its credits (CR 1.9.5a, 8.6.7a, 10.2.3a).
+   */
+  playedWithCredits: SidedFace[];
   removed: SlotFace[];
   setAside: SlotFace[];
   badPublicity: number;
   badPublicityFund: number;
+  /** What the last psi game's bids were, once revealed (CR 10.14.4). */
+  bids: string | null;
+  /** That tags wait to be prevented (Qianju PT, CR 10.2.3a). */
+  tagsWaiting: string | null;
   result: string | null;
   timing: string;
   priority: string;
@@ -143,6 +158,7 @@ function slotFace(card: WireCard | null | undefined, glossary: Glossary, fallbac
       title: fallback,
       rezzed: Boolean(card.rezzed),
       hosted: card.hosted,
+      recurring: card.recurringCredits || undefined,
     };
   }
   return {
@@ -155,7 +171,14 @@ function slotFace(card: WireCard | null | undefined, glossary: Glossary, fallbac
     text: known?.text,
     rezzed: Boolean(card.rezzed),
     hosted: card.hosted,
+    recurring: card.recurringCredits || undefined,
   };
+}
+
+interface CardCredits {
+  cardId: string;
+  hostedCredits: number | null;
+  recurringCredits: number | null;
 }
 
 interface Pile {
@@ -174,6 +197,8 @@ interface Pile {
   installed?: Array<string | WireCard>;
   /** The engine's play area for that side (getPublicView). */
   playArea?: WireCard[];
+  /** Credits on the cards of that side, open to every seat (CR 1.9.5a, 10.2.3a). */
+  creditsOnCards?: CardCredits[];
 }
 
 interface ServerWire {
@@ -193,6 +218,8 @@ interface View {
   setAside?: WireCard[];
   badPublicity?: number;
   badPublicityFund?: number;
+  tagsPreventedNextTime?: number;
+  revealedBids?: { runner: number; corp: number | "even" | "odd"; corpGuessed: boolean } | null;
   turnNumber?: number;
   activeSide?: string;
 }
@@ -218,6 +245,29 @@ function asCard(entry: string | WireCard): WireCard {
   return typeof entry === "string" ? { id: entry } : entry;
 }
 
+/** `card` with the credits the snapshot says are on it. */
+function withCredits(card: WireCard, pile: Pile): WireCard {
+  const credits = pile.creditsOnCards?.find((entry) => entry.cardId === card.id);
+  if (!credits) return card;
+  return {
+    ...card,
+    hosted: credits.hostedCredits || undefined,
+    recurringCredits: credits.recurringCredits,
+  };
+}
+
+/** The bids of the last psi game this turn. The host sends them only once both are revealed (CR 10.14.4). */
+function bidsLine(bids: View["revealedBids"]): string | null {
+  if (!bids) return null;
+  const corp = bids.corpGuessed ? `Corp guessed ${bids.corp}` : `Corp bid ${bids.corp}¢`;
+  return `Bids revealed: Runner bid ${bids.runner}¢, ${corp}`;
+}
+
+function tagsWaitingLine(tags: number | undefined): string | null {
+  if (!tags) return null;
+  return `The next time the Runner would take tags, ${tags} ${tags === 1 ? "is" : "are"} prevented`;
+}
+
 function emptyPile(glossary: Glossary, pile: Pile, side: "corp" | "runner", own: boolean): PileView {
   const identityId =
     pile.identityId ??
@@ -225,7 +275,7 @@ function emptyPile(glossary: Glossary, pile: Pile, side: "corp" | "runner", own:
   const handCount = own ? (pile.hand?.length ?? pile.handCount ?? 0) : (pile.handCount ?? 0);
   return {
     identity: identityId
-      ? slotFace({ id: identityId }, glossary, "Identity")
+      ? slotFace(withCredits({ id: identityId }, pile), glossary, "Identity")
       : slotFace(pile.identity ? { title: pile.identity, type: "identity" } : null, glossary, "Identity"),
     credits: pile.credits ?? 0,
     clicks: pile.clicks ?? 0,
@@ -235,13 +285,25 @@ function emptyPile(glossary: Glossary, pile: Pile, side: "corp" | "runner", own:
     handCount,
     deckCount: pile.deckCount ?? 0,
     discard: slotFace(pile.discardPileTop, glossary, side === "corp" ? "Archives" : "Heap"),
-    score: (pile.scoreArea ?? []).map((entry) => slotFace(asCard(entry), glossary, "Agenda")),
+    score: (pile.scoreArea ?? []).map((entry) => slotFace(withCredits(asCard(entry), pile), glossary, "Agenda")),
     installed: {
       programs: installedOf(pile, glossary, "program"),
       hardware: installedOf(pile, glossary, "hardware"),
       resources: installedOf(pile, glossary, "resource"),
     },
   };
+}
+
+function isPlayed(card: WireCard, glossary: Glossary): boolean {
+  const type = card.type || (card.id ? glossary[card.id]?.type : undefined);
+  return type === "event" || type === "operation";
+}
+
+function playedWithCreditsOf(pile: Pile, glossary: Glossary, side: "corp" | "runner"): SidedFace[] {
+  return (pile.playArea ?? [])
+    .filter((card) => isPlayed(card, glossary))
+    .map((card) => ({ ...slotFace(withCredits(card, pile), glossary, "Card"), side }))
+    .filter((face) => face.hosted || face.recurring);
 }
 
 /**
@@ -251,10 +313,7 @@ function emptyPile(glossary: Glossary, pile: Pile, side: "corp" | "runner", own:
  */
 function beingInstalledOf(pile: Pile, glossary: Glossary, side: "corp" | "runner"): InstallingFace[] {
   return (pile.playArea ?? [])
-    .filter((card) => {
-      const type = card.type || (card.id ? glossary[card.id]?.type : undefined);
-      return type !== "event" && type !== "operation";
-    })
+    .filter((card) => !isPlayed(card, glossary))
     .map((card) => {
       const facedown = card.faceup === false;
       const face = slotFace(card, glossary, "A card (facedown)");
@@ -269,7 +328,7 @@ function installedOf(pile: Pile, glossary: Glossary, type: string): SlotFace[] {
       const known = card.id ? glossary[card.id] : undefined;
       return (card.type || known?.type) === type;
     })
-    .map((card) => slotFace(card, glossary, type));
+    .map((card) => slotFace(withCredits(card, pile), glossary, type));
 }
 
 function centralFace(server: ServerWire, pile: Pile, you: boolean, glossary: Glossary): SlotFace {
@@ -372,10 +431,16 @@ export function boardModel(snapshot: SeatWire): BoardModel {
       ...beingInstalledOf(corpPile, glossary, "corp"),
       ...beingInstalledOf(runnerPile, glossary, "runner"),
     ],
+    playedWithCredits: [
+      ...playedWithCreditsOf(corpPile, glossary, "corp"),
+      ...playedWithCreditsOf(runnerPile, glossary, "runner"),
+    ],
     removed: (view.removedFromGame ?? []).map((card) => slotFace(card, glossary, "Card")),
     setAside: (view.setAside ?? []).map((card) => slotFace(card, glossary, "Set aside")),
     badPublicity: view.badPublicity ?? 0,
     badPublicityFund: view.badPublicityFund ?? 0,
+    bids: bidsLine(view.revealedBids),
+    tagsWaiting: tagsWaitingLine(view.tagsPreventedNextTime),
     result,
     timing: timing ? `Rules ${timing.stepNumber} — ${timing.label}` : "Waiting for the timing step",
     priority: [turn, side, holder].filter(Boolean).join(" · "),

@@ -1,7 +1,7 @@
 import { For, Show, type JSX } from "solid-js";
 import type { BoardModel, SlotFace } from "./board";
 
-function CardSlot(props: { face: SlotFace }): JSX.Element {
+export function CardSlot(props: { face: SlotFace }): JSX.Element {
   return (
     <div
       class="slot"
@@ -15,6 +15,15 @@ function CardSlot(props: { face: SlotFace }): JSX.Element {
     >
       <Show when={props.face.hosted}>
         <span class="hosted">{props.face.hosted}</span>
+      </Show>
+      <Show when={props.face.recurring}>
+        <span
+          class="hosted recurring"
+          role="img"
+          aria-label={`${props.face.recurring} recurring ${props.face.recurring === 1 ? "credit" : "credits"}`}
+        >
+          ↻{props.face.recurring}
+        </span>
       </Show>
       <Show when={props.face.image}>
         <img alt={props.face.title} src={props.face.image ?? ""} onError={(event) => event.currentTarget.remove()} />
@@ -48,6 +57,12 @@ export function Table(props: { board: BoardModel }): JSX.Element {
         <p class="muted">{board().priority}</p>
         <Show when={board().runLabel}>
           <p>{board().runLabel}</p>
+        </Show>
+        <Show when={board().bids}>
+          <p>{board().bids}</p>
+        </Show>
+        <Show when={board().tagsWaiting}>
+          <p>{board().tagsWaiting}</p>
         </Show>
         <div class="corp-bar">
           <div class="identity">

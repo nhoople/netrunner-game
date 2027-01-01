@@ -55,7 +55,13 @@ type OpenStopReason =
    * so the host waits for the Corp every time it holds priority in the
    * window, after the Runner's pass and again after a rez (CR 10.2.2a).
    */
-  | "break_interrupt";
+  | "break_interrupt"
+  /**
+   * The Runner said yes to Comet and may play another event now, or pass. That
+   * they said yes is open; whether the grip holds an event they can play is
+   * not, so the host never passes there for them (CR 10.2.2a, 10.2.2b).
+   */
+  | "second_event";
 
 export interface OpenStop {
   reason: OpenStopReason;
@@ -113,13 +119,16 @@ function withCardsInstalledOnThem(state: GameState, ids: readonly string[]): str
  * to play, judged only on information the other player has (CR 10.2.2a).
  * Null when the window may pass by itself whenever Pass is the only option.
  *
- * Only the Corp has such stops at the engine pin: the engine offers the
- * Runner no option in a priority window drawn from the grip, the stack, or a
- * facedown card, so every Runner option there is judged on open cards. The
- * coverage test checks both seats.
+ * The Runner has one such stop: the event Comet lets them play from the grip.
+ * Every other Runner option in a window with a Pass is judged on open cards.
+ * The coverage test checks both seats.
  */
 export function openStop(state: GameState, seat: "corp" | "runner"): OpenStop | null {
-  if (seat !== "corp") return null;
+  if (seat === "runner") {
+    return state.turn.cometFreeEvent === true && !state.pendingChoice
+      ? { reason: "second_event", cite: "10.2.2a, 10.2.2b" }
+      : null;
+  }
   const key = String(state.timingKey);
   const servers = Object.values(state.servers);
   const run = state.run;

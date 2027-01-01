@@ -149,6 +149,13 @@ button:hover {
   text-align: center;
 }
 
+/* A card may hold both kinds at once, so recurring credits take the other corner. */
+.hosted.recurring {
+  right: 0.25rem;
+  left: auto;
+  background: #f0c674;
+}
+
 .stat {
   min-width: 4.2rem;
   padding: 0.28rem 0.4rem;
