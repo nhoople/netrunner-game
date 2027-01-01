@@ -4,16 +4,20 @@
  * information. This module never reads a deck list.
  */
 
+/**
+ * A field the host left out and one set to `undefined` here mean the same:
+ * the card does not show it.
+ */
 interface WireCard {
   id?: string;
   title?: string | null;
   type?: string;
-  code?: string;
+  code?: string | undefined;
   /** Image link on NSG's host; the client loads and caches it from there. */
-  image?: string;
+  image?: string | undefined;
   rezzed?: boolean;
   faceup?: boolean;
-  hosted?: number;
+  hosted?: number | undefined;
   /** Recurring credits left on a card in a server, open to every seat (CR 1.10.4, 10.2.3a). */
   recurringCredits?: number | null;
   strength?: number;
@@ -28,17 +32,18 @@ interface GlossaryCard {
   image?: string;
 }
 
+/** What one slot draws. A field that is absent or `undefined` is not drawn. */
 export interface SlotFace {
   empty: boolean;
   hidden: boolean;
   title: string;
-  type?: string;
+  type?: string | undefined;
   code?: string | null;
   image?: string | null;
-  text?: string;
+  text?: string | undefined;
   rezzed: boolean;
-  hosted?: number;
-  recurring?: number;
+  hosted?: number | undefined;
+  recurring?: number | undefined;
 }
 
 interface SidedFace extends SlotFace {

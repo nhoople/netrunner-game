@@ -206,28 +206,24 @@ export function reviewSubmittedDeck(
       problems.push(`${id} is out of faction and has no influence cost (CR 1.4.4)`);
       continue;
     }
+    const { zeroInfluenceIfNonAllianceFactionCardsGte: nonAlliance, ...printed } = card;
     entries.push({
+      ...printed,
       defId: card.id,
-      influence: inFaction ? 0 : card.influence,
-      faction: card.faction,
-      type: card.type,
-      agendaPoints: card.agendaPoints,
-      deckLimit: card.deckLimit,
-      deckLimitOne: card.deckLimitOne === true ? true : undefined,
-      zeroInfluenceIfIceInDeckLte: card.zeroInfluenceIfIceInDeckLte,
-      zeroInfluenceIfCardsInDeckGte: card.zeroInfluenceIfCardsInDeckGte,
-      zeroInfluenceIfAssetsInDeckGte: card.zeroInfluenceIfAssetsInDeckGte,
-      zeroInfluenceIfNonAllianceFactionCardsGte: card.zeroInfluenceIfNonAllianceFactionCardsGte?.threshold,
-      zeroInfluenceIfCardCopiesGte: card.zeroInfluenceIfCardCopiesGte,
+      ...(inFaction ? { influence: 0 } : {}),
+      deckLimitOne: card.deckLimitOne === true,
+      ...(nonAlliance?.threshold !== undefined
+        ? { zeroInfluenceIfNonAllianceFactionCardsGte: nonAlliance.threshold }
+        : {}),
     });
   }
   problems.push(...directiveProblems(catalog, identity, directives));
 
   const report = deckbuildingReport(entries, {
     side,
-    faction: identity.faction,
-    minimumDeckSize: identity.minimumDeckSize,
-    influenceLimit: identity.influenceLimit,
+    ...(identity.faction !== undefined ? { faction: identity.faction } : {}),
+    ...(identity.minimumDeckSize !== undefined ? { minimumDeckSize: identity.minimumDeckSize } : {}),
+    ...(identity.influenceLimit !== undefined ? { influenceLimit: identity.influenceLimit } : {}),
   });
   if (report.overLimit.length > 0) {
     problems.push(`over deck limit: ${report.overLimit.join(", ")}`);

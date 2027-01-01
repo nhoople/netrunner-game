@@ -37,6 +37,38 @@ export default defineConfig(
       globals: { ...globals.browser },
     },
   },
+  {
+    // Rules that need types. A file no tsconfig.json beside or above it
+    // includes is listed in allowDefaultProject; an unlisted one fails lint.
+    // typescript-eslint allows 8 such files and its error says so past that.
+    files: ["**/*.{ts,tsx}", "scripts/**/*.mjs"],
+    languageOptions: {
+      parserOptions: {
+        projectService: {
+          allowDefaultProject: ["playwright.config.ts", "client/vite.config.ts", "scripts/*.mjs"],
+          defaultProject: "tsconfig.json",
+        },
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    rules: {
+      "@typescript-eslint/no-floating-promises": [
+        "error",
+        {
+          // node:test returns a promise from each of these, and the runner
+          // itself waits for it.
+          allowForKnownSafeCalls: [
+            {
+              from: "package",
+              package: "node:test",
+              name: ["describe", "it", "suite", "test", "only", "skip", "todo"],
+            },
+          ],
+        },
+      ],
+      "@typescript-eslint/no-misused-promises": "error",
+    },
+  },
   // Last: turn off the stylistic rules Prettier owns, so the two never disagree.
   prettierConfig,
 );
