@@ -12,7 +12,7 @@ When no check changed, write `Broken on purpose: n/a — <reason>`. See "Sustain
 
 ## Review
 
-<!-- For a code change: the `/code-review` level, what it found, and what was fixed or why not. Otherwise: `none — <reason>`. -->
+<!-- For a code change: the `code-reviewer` agent's level, what it found, and what was fixed or why not. Otherwise: `none — <reason>`. -->
 
 ## Found, not fixed
 
